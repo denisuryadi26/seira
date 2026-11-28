@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowRight, BookOpen, Brain, Crown, FolderLock, MessageCircle, Minus, Monitor, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Brain, Crown, FolderLock, LayoutGrid, MessageCircle, Minus, Monitor, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { api, openBot, useStore, type Bot } from "@/state/store";
 import { teamBotName, useTeamPeople } from "@/state/team-people";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -164,6 +164,15 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
     const bounds = viewport.current?.getBoundingClientRect();
     if (bounds) setView(fitTeams(current.current.tiles, bounds.width, Math.max(200, bounds.height - current.current.bottomInset)));
   }, []);
+  const autoArrange = useCallback(() => {
+    savePositions({});
+    const bounds = viewport.current?.getBoundingClientRect();
+    if (bounds) {
+      const cleanTiles = layoutTeams(sections, {});
+      setView(fitTeams(cleanTiles, bounds.width, Math.max(200, bounds.height - current.current.bottomInset)));
+    }
+    setAnnouncement(t("canvas.autoArranged"));
+  }, [sections]);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -411,6 +420,8 @@ export function TeamCanvas({ sections, canManage, onMove, onInstructions, onMemo
         <button className={iconButton} aria-label={t("canvas.zoomOut")} onClick={() => zoom(1 / 1.2)}><Minus size={15} /></button>
         <button className="min-w-12 rounded-md px-1 py-2 text-[11px] tabular-nums text-ink-secondary hover:bg-control" aria-label={t("canvas.fit")} title={t("canvas.fitHint")} onClick={fit}>{Math.round(view.scale * 100)}%</button>
         <button className={iconButton} aria-label={t("canvas.zoomIn")} onClick={() => zoom(1.2)}><Plus size={15} /></button>
+        <div className="mx-0.5 h-4 w-px bg-hairline/60" aria-hidden="true" />
+        <button data-canvas-auto-arrange className={iconButton} aria-label={t("canvas.autoArrange")} title={t("canvas.autoArrangeHint")} onClick={autoArrange}><LayoutGrid size={15} /></button>
       </div>
     </div>
   </div>;
