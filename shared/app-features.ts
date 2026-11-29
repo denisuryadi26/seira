@@ -34,7 +34,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     name: "Install on my server",
     place: "The + button at the end of the places list, then Connect to a server, then Install on my server (desktop app only)",
     does: "Signs in to a server of the person's own once, installs the app on it and adds it to the places list. The sign-in is used once and never saved. It is different from connecting to a server that already runs the app.",
-    releaseNotes: ["installOwnServer", "serverRename", "serverSetupGuide"],
+    releaseNotes: ["installOwnServer", "serverRename", "serverSetupGuide", "serverSelfUpdate"],
   },
   {
     id: "memory-for-bots",
@@ -116,7 +116,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "people-access",
     name: "People and access",
     place: "On a self-hosted server with email sign-in, in a browser or in the desktop app through Connect to a server: Settings → People, or Invite to this department / Invite to this bot in a department's or bot's menu. On a Team Cloud: People in the sidebar → Invite someone, which opens the team's People page on Seira Cloud. The desktop app's own computer has no invite: start a Team or run your own server",
-    does: "An admin invites a person by email or @domain, as admin or user, to the whole team, chosen departments or chosen bots. A bot can invite, change or remove a person when the admin asks; the admin taps Apply, also from a phone.",
+    does: "An admin invites several people at once by email or @domain, as admin or user, and picks a Free or Premium seat, adding a Premium key in the same dialog. A bot can invite, change or remove people; the admin taps Apply.",
     releaseNotes: ["departmentAccess", "inviteChosen", "emailCodes", "removedStaysOut", "inviteAnywhere"],
   },
   {
@@ -180,9 +180,31 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "settings",
     name: "Settings",
     place: "the menu under the person's name at the bottom of the sidebar",
-    does: "Appearance, language, defaults for new bots, AI engines and keys. A bot changes a setting when the person asks: at once with Undo, or after a tap on Apply for a lasting effect. Keys and owner-only settings stay with the person.",
+    does: "Appearance, language, bot defaults, AI engines, voice, approval history, memory upkeep and keys. A bot changes a setting when asked: at once with Undo, or after Apply for a lasting effect. Keys and owner-only settings stay with the person.",
     tools: ["app_settings"],
     releaseNotes: ["updateCheckHonest", "uiMap", "placeCard", "botSettings"],
+  },
+  {
+    id: "theme-gallery",
+    name: "Theme gallery",
+    place: "Settings → Appearance → Theme, the Popular, Seira and Your themes cards",
+    does: "Ten popular themes (Catppuccin, Tokyo Night, Dracula, One Dark, Nord, Gruvbox, Rosé Pine, Solarized, Ayu, Night Owl) and Seira's own skins, as cards. One tap wears it in every window. A bot wears one with set_theme.",
+    tools: ["app_settings"],
+    releaseNotes: ["themeGallery"],
+  },
+  {
+    id: "theme-card",
+    name: "Theme card",
+    place: "in the conversation, below a bot's message",
+    does: "A theme a bot makes can show as a card with a light and a dark picture. Wear it puts it on in every window with Undo, Save keeps it in Your themes, Try another asks for a new one. A bot offers it with show_theme.",
+    tools: ["app_settings"],
+  },
+  {
+    id: "ai-theme-maker",
+    name: "Make a theme with AI",
+    place: "Settings → Appearance, the card at the top of the theme gallery",
+    does: "The active bot makes three themes, each with a light and a dark look, from a sentence, a picture or a brand colour. Try one on in this window, refine it with a tap, then keep it or undo it. Every theme keeps its text readable.",
+    releaseNotes: ["aiThemes"],
   },
   {
     id: "text-size",
@@ -196,7 +218,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     name: "AI engines",
     place: "Settings → AI",
     does: "The AIs that bots use, by plan or by key. Each Claude account is its own AI and keeps its own approvals. To share work across several of them, use the AI pool.",
-    releaseNotes: ["claudeAccounts", "flatpakEngine", "aiSettings", "providerMenu", "providerInUse", "moveHideTarget"],
+    releaseNotes: ["claudeAccounts", "flatpakEngine", "aiSettings", "providerMenu", "providerInUse", "moveHideTarget", "freeAiFirst"],
   },
   {
     id: "ai-pool",
@@ -216,9 +238,10 @@ export const APP_FEATURES: readonly AppFeature[] = [
   {
     id: "machine-budget",
     name: "Heavy work and team size on this computer",
-    place: "a bot's own work; no setting",
-    does: "Before heavy work or a big new team, Seira checks this computer's memory, processors and disk. When the job or team is too big, the bot tells you first and offers a lighter way.",
+    place: "a bot's own work; Settings → You and your bots → Limits; the new bot dialog; the team suggestion card",
+    does: "Before heavy work or a big new team, Seira checks this computer. When it is too big, the bot tells you first. Settings shows what this computer can carry; a short note appears when many bots would wait.",
     tools: ["machine_budget"],
+    releaseNotes: ["capacity"],
   },
   {
     id: "routing",

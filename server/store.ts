@@ -1268,7 +1268,7 @@ export class Store {
         BotRecord,
         "name" | "title" | "description" | "soul" | "color" | "mascotExpression" | "mascotBody" | "mascotFaceColor" | "mascotAccessories" | "modelSelection" | "section" | "cwd" | "visibility" | "toolScope" | "createdBy" | "reportsTo"
       >
-    > = {},
+    > & { approvalMode?: Exclude<ApprovalMode, "custom"> } = {},
     opts: {
       seedMessages?: boolean; id?: string; threadId?: string; beforeShown?: (bot: BotRecord) => void;
     } = {},
@@ -1291,7 +1291,7 @@ export class Store {
       ...(profile.mascotAccessories?.length ? { mascotAccessories: profile.mascotAccessories } : {}), ...(profile.mascotExpression ? { mascotExpression: profile.mascotExpression } : {}),
       ...(profile.mascotBody ? { mascotBody: profile.mascotBody } : {}),
       ...this.newBotSharing(profile.visibility, newBotOwner(profile)),
-      ...(toolScope.scope ? { toolScope: toolScope.scope } : {}),
+      ...(toolScope.scope ? { toolScope: toolScope.scope } : {}), ...(profile.approvalMode ? { approvalMode: profile.approvalMode, autoApprove: profile.approvalMode === "auto" } : {}),
       unread: false,
       modelSelection: this.newBotSelection(profile.modelSelection),
       resumeCursors: {},
@@ -1466,7 +1466,7 @@ export class Store {
     return true;
   }
 
-  patchBot(id: string, patch: Partial<BotRecord>): BotRecord | null {
+  patchBot(id: string, patch: Partial<BotRecord>, options: { quiet?: boolean } = {}): BotRecord | null {
     const bot = this.own(id);
     if (!bot) return null; patch = reshowWhenMoved(bot, patch);
     if (patch.connectorTools !== undefined) {
@@ -1504,9 +1504,11 @@ export class Store {
       this.saveBots(this.bots.map((candidate) => candidate === bot ? { ...bot, toolScope: nextToolScope } : candidate));
       bot.toolScope = nextToolScope;
     } else this.saveBots();
-    this.emit({ type: "bot", botId: id });
+    if (!options.quiet) this.emit({ type: "bot", botId: id });
     return bot;
   }
+
+  /** The second half of `patchBot(..., { quiet: true })`, which changes and saves the bot and tells no listener: tells them one time, once the change is final. */ announceBot(id: string): void { if (this.own(id)) this.emit({ type: "bot", botId: id }); }
 
   clearVoiceSelections(): BotRecord[] {
     const changed = this.bots.filter((bot) => bot.voice !== undefined && bot.voice !== "");
