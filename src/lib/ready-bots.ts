@@ -302,7 +302,7 @@ export const READY_BOTS: ReadyBot[] = [
       "Keep recurring patterns for each rep in memory so coaching builds over time.",
     ].join("\n"),
     look: { color: "orange", mascotBody: "long-loose", mascotAccessories: ["headset-mic"] },
-    tryAsking: ["Score this sales call transcript against our rubric", "How could I have handled the pricing objection better?", "Summarise coaching notes for this rep across calls"],
+    tryAsking: ["Score this discovery call transcript", "How did I handle the pricing objection?", "What should I ask differently next time?"],
     apps: ["gong", "hubspot"],
   },
   {

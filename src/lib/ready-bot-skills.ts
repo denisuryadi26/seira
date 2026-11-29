@@ -2,7 +2,7 @@ import type { BotSkillTemplate } from "../../shared/new-bot-defaults";
 
 export const skillSecureCodeGuidance: BotSkillTemplate = {
   name: "secure-code-guidance",
-  description: "Identify security weaknesses and advise safe patterns across auth, data validation, crypto, and network calls.",
+  description: "Review or write Python, JavaScript, TypeScript, or Go code using secure defaults. Use only for explicit security guidance, security reviews, or secure implementation requests, not ordinary code review.",
   source: "seira",
   text: `---
 name: secure-code-guidance
