@@ -72,11 +72,6 @@ export function layoutTeams(
   });
 }
 
-export function autoGridPositions(sections: TeamMapSection[]): Record<string, Point> {
-  const tiles = layoutTeams(sections, {});
-  return Object.fromEntries(tiles.map((tile) => [tile.key, { x: tile.x, y: tile.y }]));
-}
-
 export function fitTeams(tiles: Tile[], width: number, height: number): View {
   if (!tiles.length) return { x: 0, y: 0, scale: 1 };
   const left = Math.min(...tiles.map((tile) => tile.x));

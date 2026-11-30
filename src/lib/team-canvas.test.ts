@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoGridPositions, fitTeams, layoutTeams, orderBots, parseBotOrders, parsePositions, reorderBot, teamSize, zoomAt, type Tile } from "./team-canvas";
+import { fitTeams, layoutTeams, orderBots, parseBotOrders, parsePositions, reorderBot, teamSize, zoomAt, type Tile } from "./team-canvas";
 import type { TeamMapSection } from "./team-map";
 
 function section(key: string, chiefs = 0, members = 0): TeamMapSection {
@@ -30,17 +30,6 @@ describe("team canvas geometry", () => {
     ]);
     expect(layoutTeams([], {})).toEqual([]);
     expect(layoutTeams([section("constructor")], {})[0]).toMatchObject({ x: 40, y: 40 });
-  });
-
-  it("computes clean grid positions for all sections ignoring custom offsets", () => {
-    const sections = [section("A", 0, 1), section("B", 0, 3), section("C", 1, 1), section("D")];
-    expect(autoGridPositions(sections)).toEqual({
-      A: { x: 40, y: 40 },
-      B: { x: 648, y: 40 },
-      C: { x: 40, y: 590 },
-      D: { x: 648, y: 590 },
-    });
-    expect(autoGridPositions([])).toEqual({});
   });
 
   it("fits negative coordinates with padding and centers the actual bounds", () => {
