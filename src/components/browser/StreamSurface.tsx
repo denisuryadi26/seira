@@ -359,7 +359,14 @@ export function StreamSurface(props: {
       if (next?.dialog?.message !== previous?.dialog?.message || next?.dialog?.defaultValue !== previous?.dialog?.defaultValue) setPromptText(next?.dialog?.defaultValue ?? "");
       if (next?.controller !== "you") {
         setSelect(null);
-      } else if (previous?.controller !== "you" && sizeRef.current) {
+      }
+      if (
+        sizeRef.current &&
+        previous !== null &&
+        ((previous.controller !== "you" && next?.controller === "you") ||
+          (previous.controller === "agent" && next?.controller === "unclaimed") ||
+          (previous.controller === "another-viewer" && next?.controller === "unclaimed"))
+      ) {
         clientRef.current?.send({ type: "resize", ...sizeRef.current });
       }
       if (!operable(next)) {
