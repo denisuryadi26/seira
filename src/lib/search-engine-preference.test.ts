@@ -76,13 +76,13 @@ describe("the search engine choice preference", () => {
     vi.unstubAllGlobals();
   });
 
-  it("defaults to DuckDuckGo and ignores malformed values without writing anything", async () => {
+  it("defaults to Google and ignores malformed values without writing anything", async () => {
     const preference = await import("./search-engine-preference");
-    expect(preference.useSearchEngine()).toBe("duckduckgo");
-    expect(hook.serverSnapshot!()).toBe("duckduckgo");
+    expect(preference.useSearchEngine()).toBe("google");
+    expect(hook.serverSnapshot!()).toBe("google");
     for (const value of ["", "yahoo", "ask", "GOOGLE", "1", "null"]) {
       local.setItem(preference.SEARCH_ENGINE_KEY, value);
-      expect(preference.useSearchEngine()).toBe("duckduckgo");
+      expect(preference.useSearchEngine()).toBe("google");
     }
     local.setItem.mockClear();
     preference.useSearchEngine();
@@ -107,7 +107,7 @@ describe("the search engine choice preference", () => {
     const listener = vi.fn();
     const unsubscribe = hook.subscribe!(listener);
 
-    preference.setSearchEngine("google");
+    preference.setSearchEngine("duckduckgo");
     expect(listener).toHaveBeenCalledTimes(1);
 
     storageEvent(preference.SEARCH_ENGINE_KEY);

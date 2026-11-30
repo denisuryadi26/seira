@@ -12,14 +12,14 @@ export interface SearchEngineOption {
 }
 
 export const SEARCH_ENGINES: readonly SearchEngineOption[] = [
-  { id: "duckduckgo", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
   { id: "google", name: "Google", url: "https://www.google.com/search?q=" },
+  { id: "duckduckgo", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
   { id: "brave", name: "Brave", url: "https://search.brave.com/search?q=" },
   { id: "bing", name: "Bing", url: "https://www.bing.com/search?q=" },
   { id: "ecosia", name: "Ecosia", url: "https://www.ecosia.org/search?q=" },
 ] as const;
 
-export const DEFAULT_SEARCH_ENGINE: SearchEngineId = "duckduckgo";
+export const DEFAULT_SEARCH_ENGINE: SearchEngineId = "google";
 
 export function parseSearchEngine(value: unknown, fallback: SearchEngineId = DEFAULT_SEARCH_ENGINE): SearchEngineId {
   if (typeof value === "string") {

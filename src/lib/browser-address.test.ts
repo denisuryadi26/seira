@@ -17,16 +17,16 @@ describe("resolveAddressBarInput", () => {
   });
 
   it("searches for a single word and for anything that is not an address", () => {
-    expect(resolveAddressBarInput("google")).toBe("https://duckduckgo.com/?q=google");
-    expect(resolveAddressBarInput("weather")).toBe("https://duckduckgo.com/?q=weather");
-    expect(resolveAddressBarInput("how to center a div")).toBe("https://duckduckgo.com/?q=how%20to%20center%20a%20div");
-    expect(resolveAddressBarInput("what is cnn.com")).toBe("https://duckduckgo.com/?q=what%20is%20cnn.com");
-    expect(resolveAddressBarInput("what is 10:30")).toBe("https://duckduckgo.com/?q=what%20is%2010%3A30");
-    expect(resolveAddressBarInput("note: buy milk")).toBe("https://duckduckgo.com/?q=note%3A%20buy%20milk");
+    expect(resolveAddressBarInput("google")).toBe("https://www.google.com/search?q=google");
+    expect(resolveAddressBarInput("weather")).toBe("https://www.google.com/search?q=weather");
+    expect(resolveAddressBarInput("how to center a div")).toBe("https://www.google.com/search?q=how%20to%20center%20a%20div");
+    expect(resolveAddressBarInput("what is cnn.com")).toBe("https://www.google.com/search?q=what%20is%20cnn.com");
+    expect(resolveAddressBarInput("what is 10:30")).toBe("https://www.google.com/search?q=what%20is%2010%3A30");
+    expect(resolveAddressBarInput("note: buy milk")).toBe("https://www.google.com/search?q=note%3A%20buy%20milk");
   });
 
   it("searches with an explicitly chosen search engine", () => {
-    expect(resolveAddressBarInput("how to center a div", "google")).toBe("https://www.google.com/search?q=how%20to%20center%20a%20div");
+    expect(resolveAddressBarInput("how to center a div", "duckduckgo")).toBe("https://duckduckgo.com/?q=how%20to%20center%20a%20div");
     expect(resolveAddressBarInput("weather tomorrow", "brave")).toBe("https://search.brave.com/search?q=weather%20tomorrow");
     expect(resolveAddressBarInput("seira bot", "bing")).toBe("https://www.bing.com/search?q=seira%20bot");
     expect(resolveAddressBarInput("green energy", "ecosia")).toBe("https://www.ecosia.org/search?q=green%20energy");
