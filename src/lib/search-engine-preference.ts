@@ -12,14 +12,15 @@ export interface SearchEngineOption {
 }
 
 export const SEARCH_ENGINES: readonly SearchEngineOption[] = [
-  { id: "google", name: "Google", url: "https://www.google.com/search?q=" },
   { id: "duckduckgo", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
+  { id: "google", name: "Google", url: "https://www.google.com/search?q=" },
   { id: "brave", name: "Brave", url: "https://search.brave.com/search?q=" },
   { id: "bing", name: "Bing", url: "https://www.bing.com/search?q=" },
   { id: "ecosia", name: "Ecosia", url: "https://www.ecosia.org/search?q=" },
 ] as const;
 
-export const DEFAULT_SEARCH_ENGINE: SearchEngineId = "google";
+export const DEFAULT_SEARCH_ENGINE: SearchEngineId = "duckduckgo";
+const DEFAULT_SEARCH_ENGINE_URL = SEARCH_ENGINES.find((item) => item.id === DEFAULT_SEARCH_ENGINE)!.url;
 
 export function parseSearchEngine(value: unknown, fallback: SearchEngineId = DEFAULT_SEARCH_ENGINE): SearchEngineId {
   if (typeof value === "string") {
@@ -31,7 +32,7 @@ export function parseSearchEngine(value: unknown, fallback: SearchEngineId = DEF
 
 export function searchEngineUrl(engine: SearchEngineId = DEFAULT_SEARCH_ENGINE): string {
   const match = SEARCH_ENGINES.find((item) => item.id === engine);
-  return match?.url ?? SEARCH_ENGINES[0].url;
+  return match?.url ?? DEFAULT_SEARCH_ENGINE_URL;
 }
 
 let sessionChoice: SearchEngineId | undefined;

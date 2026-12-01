@@ -171,17 +171,17 @@ describe("Search engine row", () => {
     show();
     const select = host.querySelector<HTMLSelectElement>('select[aria-label="Search engine"]')!;
     expect(select).not.toBeNull();
-    expect(select.value).toBe("google");
+    expect(select.value).toBe("duckduckgo");
 
     const options = [...select.querySelectorAll("option")].map((option) => option.value);
-    expect(options).toEqual(["google", "duckduckgo", "brave", "bing", "ecosia"]);
+    expect(options).toEqual(["duckduckgo", "google", "brave", "bing", "ecosia"]);
 
     flushSync(() => {
-      select.value = "duckduckgo";
+      select.value = "google";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     show();
-    expect(select.value).toBe("duckduckgo");
+    expect(select.value).toBe("google");
   });
 
   it("hides when built-in browser is turned off", () => {

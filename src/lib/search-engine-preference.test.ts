@@ -43,12 +43,13 @@ function storageEvent(key: string | null, storageArea: unknown = local) {
 }
 
 describe("searchEngineUrl and parseSearchEngine", () => {
-  it("resolves the query URL for every supported engine", () => {
+  it("resolves the query URL for every supported engine and falls back to default", () => {
     expect(searchEngineUrl("duckduckgo")).toBe("https://duckduckgo.com/?q=");
     expect(searchEngineUrl("google")).toBe("https://www.google.com/search?q=");
     expect(searchEngineUrl("brave")).toBe("https://search.brave.com/search?q=");
     expect(searchEngineUrl("bing")).toBe("https://www.bing.com/search?q=");
     expect(searchEngineUrl("ecosia")).toBe("https://www.ecosia.org/search?q=");
+    expect(searchEngineUrl("unknown" as SearchEngineId)).toBe(searchEngineUrl(DEFAULT_SEARCH_ENGINE));
   });
 
   it("parses valid engine IDs and falls back to default", () => {
@@ -76,13 +77,13 @@ describe("the search engine choice preference", () => {
     vi.unstubAllGlobals();
   });
 
-  it("defaults to Google and ignores malformed values without writing anything", async () => {
+  it("defaults to DuckDuckGo and ignores malformed values without writing anything", async () => {
     const preference = await import("./search-engine-preference");
-    expect(preference.useSearchEngine()).toBe("google");
-    expect(hook.serverSnapshot!()).toBe("google");
-    for (const value of ["", "yahoo", "ask", "GOOGLE", "1", "null"]) {
+    expect(preference.useSearchEngine()).toBe("duckduckgo");
+    expect(hook.serverSnapshot!()).toBe("duckduckgo");
+    for (const value of ["", "yahoo", "ask", "DUCKDUCKGO", "1", "null"]) {
       local.setItem(preference.SEARCH_ENGINE_KEY, value);
-      expect(preference.useSearchEngine()).toBe("google");
+      expect(preference.useSearchEngine()).toBe("duckduckgo");
     }
     local.setItem.mockClear();
     preference.useSearchEngine();
@@ -107,7 +108,7 @@ describe("the search engine choice preference", () => {
     const listener = vi.fn();
     const unsubscribe = hook.subscribe!(listener);
 
-    preference.setSearchEngine("duckduckgo");
+    preference.setSearchEngine("google");
     expect(listener).toHaveBeenCalledTimes(1);
 
     storageEvent(preference.SEARCH_ENGINE_KEY);
