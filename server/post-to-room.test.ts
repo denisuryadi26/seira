@@ -772,4 +772,25 @@ describe("limits counted per turn on a bearer that outlives the turn", () => {
     expect(field(later.body, "assignment", "id")).toBe(requestId);
     expect(field(later.body, "assignment", "botId")).toBe(to.id);
   }, 40_000);
+
+  it("marks the destination room unread when a bot posts from its own thread", async () => {
+    const poster = await makeBot("Schedule Poster", "Unread posts");
+    const room = await makeRoom("Unread room", [poster.id], "Unread posts");
+    const roomUnread = async () => {
+      const groups = field((await api("GET", "/api/bots?messages=0")).body, "groups");
+      const entry = Array.isArray(groups)
+        ? (groups as Array<Record<string, unknown>>).find((candidate) => candidate.id === room.id)
+        : undefined;
+      return entry?.unread;
+    };
+    expect((await api("POST", `/api/groups/${room.id}/read`)).status).toBe(200);
+    expect(await roomUnread()).toBe(false);
+
+    const posted = await internal("POST", "/api/internal/post-to-room", {
+      fromBotId: poster.id, fromThreadId: poster.threadId, groupId: room.id, message: "Scheduled analysis ready.",
+    });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(201);
+
+    expect(await roomUnread()).toBe(true);
+  }, 40_000);
 });

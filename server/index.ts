@@ -13972,7 +13972,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         });
         internalCapability.roomPosts = (internalCapability.roomPosts ?? 0) + 1;
         detachParkedAudio?.();
-        store.markGroupThreadUnread(room.id, internalCapability.threadId, true);
+        if (!store.markGroupThreadUnread(room.id, room.threadId, true)) store.patchGroup(room.id, { unread: true });
         const chip: Omit<Message, "id" | "at"> = {
           role: "bot",
           kind: "activity",
