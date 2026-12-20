@@ -399,7 +399,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         open={drawerOpen}
         onClose={closeDrawer}
       />}
-      {panelOwner && (threadListHidden ? <ThreadListRail /> : <ThreadListPane key={panelOwner.id} owner={panelOwner} />)}
+      {panelOwner && (threadListHidden ? <ThreadListRail /> : <ThreadListPane key={`thread-list:${panelOwner.id}`} owner={panelOwner} />)}
       {state.activeView === "team-map" ? (
         <TeamMapPage />
       ) : state.activeView === "files" ? (
@@ -434,7 +434,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : chiefStep ? (
         <EmptyChatShell />
       ) : group ? (
-        <GroupView key={group.id} group={group} />
+        <GroupView key={`group:${group.id}`} group={group} />
       ) : bot ? (
         <ChatView bot={bot} />
       ) : noEngines ? (
