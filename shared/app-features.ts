@@ -74,7 +74,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "panel-thread-actions",
     name: "Thread actions in Panel",
     place: "Panel view, the thread list next to the sidebar: a thread's ••• button or right-click, its pin and archive buttons, and Sort and Select under Search threads",
-    does: "Rename, pin, mark read, snooze until tomorrow, archive, move to a folder or delete a thread; sort the list; select several. Delete always asks and offers Archive instead. Archive and snooze show Undo, and Ctrl or Cmd + Z undoes them.",
+    does: "Rename, pin, mark read or unread, snooze, archive, move to a folder (bots) or delete a thread; sort or select several. Delete asks first and offers Archive instead. Archive and snooze offer Undo (Ctrl/Cmd + Z).",
     releaseNotes: ["panelThreadActions"],
   },
   {
