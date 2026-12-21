@@ -342,9 +342,11 @@ describe("LimitResetClock", () => {
   it("asks for Antigravity usage and reports both limit windows", async () => {
     const antigravity = { id: "antigravity", name: "Antigravity", driver: "antigravity" as const, environment: {} };
     const antigravityRow = row("antigravity", "antigravity", {
+      plan: null,
       fiveHour: { available: true, usedPercent: 6, remainingPercent: 94, resetsAt: new Date(NOW + 2 * HOUR).toISOString() },
       weekly: { available: true, usedPercent: 45, remainingPercent: 55, resetsAt: new Date(NOW + 3 * 24 * HOUR).toISOString() },
       extra: [],
+      models: [],
     });
     const load = vi.fn(async (_asked: Array<{ id: string }>) => report(antigravityRow));
     const instance = new LimitResetClock({ accounts: () => [antigravity], now: () => NOW, loadUsage: load });
