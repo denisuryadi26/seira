@@ -1,7 +1,7 @@
 import { cloudAsleep, onCloudPower } from "../lib/cloud-power"; import { cloudSells } from "@/lib/cloud-sale";
 import { api, ApiError, retryRequest, snapshotArrays } from "./api";
 import { togglePlugins } from "./plugins-panel";
-import { ensureLatestPage, loadOlderPage, MESSAGE_PAGE_SIZE, reduceLatestMessages, reduceOlderMessages } from "./message-history";
+import { ensureLatestPage, loadOlderPage, MESSAGE_PAGE_SIZE, reduceLatestMessages, reduceOlderMessages, resetLatestLoaded } from "./message-history";
 export { MESSAGE_PAGE_SIZE } from "./message-history";
 import { addForkOptimistic, reduceForkPanel, removeForkOptimistic, runForkEffect, type ForkPanelAction, type ForkPanelState } from "./fork-panel";
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -2049,7 +2049,7 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
   });
   const [store] = useState(() => createAppStore<AppState, Action, ServerFrame>(reducer, withRememberedTrayPin(restoreBotSettingsSection(initialState))));
   const rawDispatch = store.dispatch, state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
-  const stateRef = useRef(state), selectionRevision = useRef(0), latestPagesInFlight = useRef(new Set<string>());
+  const stateRef = useRef(state), selectionRevision = useRef(0), latestPagesInFlight = useRef(new Set<string>()), latestLoaded = useRef(new Set<string>());
   stateRef.current = state;
   const showThreads = useShowThreads();
   const showThreadsRef = useRef(showThreads);
@@ -2581,7 +2581,7 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
           } else if (room) {
             api(`/api/groups/${id}/read`, { method: "POST", body: JSON.stringify({ threadId: room }) }).catch(() => {});
           }
-          void ensureLatestPage(store.getState(), latestPagesInFlight.current, rawDispatch, bot?.threadId ?? room ?? undefined);
+          void ensureLatestPage(store.getState(), latestPagesInFlight.current, rawDispatch, bot?.threadId ?? room ?? undefined, undefined, latestLoaded.current);
           break;
         }
         case "createGroup":
@@ -2979,7 +2979,7 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
         })
         .catch(() => {});
       const chat = () =>
-        api("/api/bots?messages=0").then((answer) => snapshotArrays(answer, "bots")).then(({ bots, groups, sections, computerControl, botQueuedMessages }) => {
+        api("/api/bots?messages=1").then((answer) => snapshotArrays(answer, "bots")).then(({ bots, groups, sections, computerControl, botQueuedMessages }) => {
           if (!alive) return;
           rawDispatch({
             type: "hydrate", bots, groups: groups ?? [], sections: sections ?? [],
@@ -2988,7 +2988,8 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
             navigationSince, taskIdsAtStart, resumeId: readLastConversation() ?? undefined,
           });
           stateRef.current = store.getState();
-          void ensureLatestPage(stateRef.current, latestPagesInFlight.current, rawDispatch, undefined, () => alive);
+          resetLatestLoaded(latestLoaded.current, stateRef.current);
+          void ensureLatestPage(stateRef.current, latestPagesInFlight.current, rawDispatch, undefined, () => alive, latestLoaded.current);
         });
       const peripherals = peripheralParts.map((part) => ({
         key: part.key,

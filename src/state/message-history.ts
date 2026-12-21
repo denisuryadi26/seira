@@ -17,21 +17,35 @@ export function activeConversationThreadId(state: Pick<AppState, "selectedId" | 
   return group?.threadId ?? null;
 }
 
-export function needsLatestPage(state: Pick<AppState, "bots" | "groups">, threadId: string): boolean {
+export function needsLatestPage(
+  state: Pick<AppState, "bots" | "groups">,
+  threadId: string,
+  loadedThreads?: ReadonlySet<string>,
+): boolean {
   const owner = [...state.bots, ...state.groups].find((candidate) => candidate.threadId === threadId);
-  return Boolean(owner && owner.messages.length === 0 && owner.hasMore);
+  if (!owner || !owner.hasMore) return false;
+  return loadedThreads ? !loadedThreads.has(threadId) : owner.messages.length === 0;
 }
 
-/** Load a thread's latest page if its roster entry arrived empty with `hasMore: true`. */
+/** Reset the per-thread loaded tracker after a roster hydrate. */
+export function resetLatestLoaded(loadedThreads: Set<string>, state: Pick<AppState, "bots" | "groups">): void {
+  loadedThreads.clear();
+  for (const owner of [...state.bots, ...state.groups]) {
+    if (!owner.hasMore) loadedThreads.add(owner.threadId);
+  }
+}
+
+/** Load a thread's latest page if it has not been fetched since the last roster hydrate. */
 export function ensureLatestPage(
   state: AppState,
   inFlight: Set<string>,
   dispatch: (action: Action) => void,
   threadId: string | null = activeConversationThreadId(state),
   isAlive: () => boolean = () => true,
+  loadedThreads?: Set<string>,
 ): Promise<void> {
-  if (!threadId || !needsLatestPage(state, threadId)) return Promise.resolve();
-  return loadLatestPage(threadId, state, inFlight, dispatch, isAlive);
+  if (!threadId || !needsLatestPage(state, threadId, loadedThreads)) return Promise.resolve();
+  return loadLatestPage(threadId, state, inFlight, dispatch, isAlive, loadedThreads);
 }
 
 /** Merge a fetched latest page without dropping or duplicating live frames that arrived while it was in flight. */
@@ -80,6 +94,7 @@ export function loadLatestPage(
   inFlight: Set<string>,
   dispatch: (action: Action) => void,
   isAlive: () => boolean = () => true,
+  loadedThreads?: Set<string>,
 ): Promise<void> {
   if (inFlight.has(threadId)) return Promise.resolve();
   inFlight.add(threadId);
@@ -88,6 +103,7 @@ export function loadLatestPage(
     `/api/threads/${encodeURIComponent(threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}`,
   ).then((page) => {
     if (!isAlive() || !Array.isArray(page.messages)) return;
+    loadedThreads?.add(threadId);
     dispatch({
       type: "latestMessages",
       threadId,
@@ -97,7 +113,7 @@ export function loadLatestPage(
       activeLeafId: page.activeLeafId,
     });
   }).catch(() => {
-    // Leave the roster usable; re-selecting or reconnecting retries the page read.
+    // Leave the thread unloaded so re-selecting or reconnecting retries the page read.
   }).finally(() => {
     inFlight.delete(threadId);
   });
