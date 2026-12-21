@@ -1,7 +1,7 @@
 import { cloudAsleep, onCloudPower } from "../lib/cloud-power"; import { cloudSells } from "@/lib/cloud-sale";
 import { api, ApiError, retryRequest, snapshotArrays } from "./api";
 import { togglePlugins } from "./plugins-panel";
-import { loadOlderPage, MESSAGE_PAGE_SIZE, reduceOlderMessages } from "./message-history";
+import { ensureLatestPage, loadOlderPage, MESSAGE_PAGE_SIZE, reduceLatestMessages, reduceOlderMessages } from "./message-history";
 export { MESSAGE_PAGE_SIZE } from "./message-history";
 import { addForkOptimistic, reduceForkPanel, removeForkOptimistic, runForkEffect, type ForkPanelAction, type ForkPanelState } from "./fork-panel";
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -681,6 +681,7 @@ export type Action =
   | { type: "threadActive"; threadId: string; activeLeafId: string }
   | { type: "loadOlderMessages"; threadId: string }
   | { type: "olderMessages"; threadId: string; generation: number; messages: Message[]; hasMore: boolean }
+  | { type: "latestMessages"; threadId: string; generation: number; messages: Message[]; hasMore: boolean; activeLeafId?: string | null }
   | { type: "answerCard"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string }
   | { type: "onboardingCardReopened"; botId: string; messageId: string }
   | { type: "answerCardFailed"; botId: string; messageId: string; answer: string; threadId?: string; groupId?: string }
@@ -919,8 +920,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.loadingOlder[action.threadId]
         ? state
         : { ...state, loadingOlder: { ...state.loadingOlder, [action.threadId]: true } };
-    case "olderMessages":
-      return reduceOlderMessages(state, action);
+    case "olderMessages": return reduceOlderMessages(state, action);
+    case "latestMessages": return reduceLatestMessages(state, action);
     case "sectionDeleted":
       return {
         ...state, sections: action.sections,
@@ -2048,7 +2049,7 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
   });
   const [store] = useState(() => createAppStore<AppState, Action, ServerFrame>(reducer, withRememberedTrayPin(restoreBotSettingsSection(initialState))));
   const rawDispatch = store.dispatch, state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
-  const stateRef = useRef(state), selectionRevision = useRef(0);
+  const stateRef = useRef(state), selectionRevision = useRef(0), latestPagesInFlight = useRef(new Set<string>());
   stateRef.current = state;
   const showThreads = useShowThreads();
   const showThreadsRef = useRef(showThreads);
@@ -2580,6 +2581,7 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
           } else if (room) {
             api(`/api/groups/${id}/read`, { method: "POST", body: JSON.stringify({ threadId: room }) }).catch(() => {});
           }
+          void ensureLatestPage(store.getState(), latestPagesInFlight.current, rawDispatch, bot?.threadId ?? room ?? undefined);
           break;
         }
         case "createGroup":
@@ -2977,20 +2979,16 @@ export function StoreProvider({ children, restoreThreadFromAddress = false }: { 
         })
         .catch(() => {});
       const chat = () =>
-        api(`/api/bots?messages=${MESSAGE_PAGE_SIZE}`).then((answer) => snapshotArrays(answer, "bots")).then(({ bots, groups, sections, computerControl, botQueuedMessages }) => {
+        api("/api/bots?messages=0").then((answer) => snapshotArrays(answer, "bots")).then(({ bots, groups, sections, computerControl, botQueuedMessages }) => {
           if (!alive) return;
           rawDispatch({
-            type: "hydrate",
-            bots,
-            groups: groups ?? [],
-            sections: sections ?? [],
-            computerControl: computerControl ?? {},
-            botQueuedMessages,
+            type: "hydrate", bots, groups: groups ?? [], sections: sections ?? [],
+            computerControl: computerControl ?? {}, botQueuedMessages,
             preserveNavigation: selectionRevision.current !== navigationAtStart,
-            navigationSince,
-            taskIdsAtStart,
-            resumeId: readLastConversation() ?? undefined,
+            navigationSince, taskIdsAtStart, resumeId: readLastConversation() ?? undefined,
           });
+          stateRef.current = store.getState();
+          void ensureLatestPage(stateRef.current, latestPagesInFlight.current, rawDispatch, undefined, () => alive);
         });
       const peripherals = peripheralParts.map((part) => ({
         key: part.key,
