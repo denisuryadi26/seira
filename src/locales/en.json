@@ -14158,5 +14158,10 @@
   "skills.learning.candidate": "Draft result",
   "skills.learning.phrases": "Required phrases, one per line",
   "skills.learning.autoShare": "If you confirm success, Seira may share this version with the department.",
-  "skills.learning.archiveUnknown": "Seira has no usage records for {name}. Archive it anyway?"
+  "skills.learning.archiveUnknown": "Seira has no usage records for {name}. Archive it anyway?",
+  "attach.zoomControls": "Zoom controls",
+  "attach.zoomIn": "Zoom in",
+  "attach.zoomOut": "Zoom out",
+  "attach.zoomFit": "Fit image to window",
+  "attach.zoomFitShort": "Fit"
 }

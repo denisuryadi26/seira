@@ -497,6 +497,12 @@ export const APP_FEATURES: readonly AppFeature[] = [
     tools: ["show_widget", "show_html", "create_options_card"],
   },
   {
+    id: "image-viewer",
+    name: "Image viewer zoom and pan",
+    place: "Click an attached or inline image in a chat to open the viewer",
+    does: "Zoom with touchpad/touch pinch, Ctrl/Cmd + scroll, header buttons, or +, - and 0 keys. Double-click toggles fit and actual size. Drag or scroll to pan when zoomed in; changing images or retrying resets to fit.",
+  },
+  {
     id: "files",
     name: "Files",
     place: "Files in the sidebar",

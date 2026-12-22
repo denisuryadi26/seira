@@ -347,3 +347,62 @@ describe("image preview copy button", () => {
     }
   });
 });
+
+describe("image viewer zoom and pan", () => {
+  it("zooms with header buttons, +/-/0 keys, ctrl+wheel, double-click, and resets on image change", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const images = [
+      { src: "/api/files/one.png", name: "one.png" },
+      { src: "/api/files/two.png", name: "two.png" },
+    ];
+    await act(async () => {
+      root.render(createElement(AttachmentPreviewDialog, { image: images[0]!, images, onClose: () => {} }));
+    });
+    try {
+      const btn = (action: string) => document.querySelector<HTMLButtonElement>(`button[data-zoom-action="${action}"]`)!;
+      const img = () => document.querySelector<HTMLImageElement>('div[role="dialog"] img')!;
+
+      expect(btn("out").disabled).toBe(true);
+      expect(btn("fit").textContent).toBe("Fit");
+
+      // Header zoom in button
+      await act(async () => { btn("in").click(); });
+      expect(btn("fit").textContent).toBe("125%");
+      expect(img().style.transform).toContain("scale(1.25)");
+      expect(btn("out").disabled).toBe(false);
+
+      // Keyboard '+' zooms in further, '-' zooms out, '0' resets
+      await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "+" })); });
+      expect(btn("fit").textContent).toBe("156%");
+      await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "-" })); });
+      expect(btn("fit").textContent).toBe("125%");
+      await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "0" })); });
+      expect(btn("fit").textContent).toBe("Fit");
+      expect(img().style.transform).toBe("");
+
+      // Non-passive wheel with ctrlKey (touchpad pinch / Ctrl+scroll) prevents page zoom and zooms image
+      const wheel = new WheelEvent("wheel", { deltaY: -80, ctrlKey: true, cancelable: true, bubbles: true });
+      // happy-dom drops ctrlKey on WheelEvent constructor options.
+      Object.defineProperty(wheel, "ctrlKey", { value: true });
+      await act(async () => { img().parentElement!.dispatchEvent(wheel); });
+      expect(wheel.defaultPrevented).toBe(true);
+      expect(btn("fit").textContent).not.toBe("Fit");
+
+      // Navigating to another image resets zoom back to fit
+      await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" })); });
+      expect(btn("fit").textContent).toBe("Fit");
+      expect(img().style.transform).toBe("");
+
+      // Double-click toggles between fit and actual/fallback size
+      await act(async () => { img().parentElement!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })); });
+      expect(btn("fit").textContent).toBe("200%");
+      await act(async () => { img().parentElement!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })); });
+      expect(btn("fit").textContent).toBe("Fit");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

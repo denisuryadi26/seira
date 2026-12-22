@@ -14158,5 +14158,10 @@
   "skills.learning.candidate": "Resultado do rascunho",
   "skills.learning.phrases": "Frases obrigatórias, uma por linha",
   "skills.learning.autoShare": "Se você confirmar o sucesso, a Seira poderá compartilhar esta versão com o departamento.",
-  "skills.learning.archiveUnknown": "A Seira não tem registros de uso de {name}. Arquivar mesmo assim?"
+  "skills.learning.archiveUnknown": "A Seira não tem registros de uso de {name}. Arquivar mesmo assim?",
+  "attach.zoomControls": "Controles de zoom",
+  "attach.zoomIn": "Aumentar zoom",
+  "attach.zoomOut": "Diminuir zoom",
+  "attach.zoomFit": "Ajustar imagem à janela",
+  "attach.zoomFitShort": "Ajustar"
 }
