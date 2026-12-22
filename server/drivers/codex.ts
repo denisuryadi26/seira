@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { codexConfigMcp, codexConfigRunsServer, codexMcpDisableArgs, mountedMcpServerName } from "./codex-mcp-names.ts";
 
-import { DATA_DIR, stripWorkspaceCredentialEnv } from "../config.ts";
+import { DATA_DIR } from "../config.ts";
 import { laterStartup, openStartupModelCatalog, unconfirmedModelCatalog, writeStartupModelCache } from "../startup-model-catalog.ts";
 import { hostedWorkspaceConfigured } from "../enterprise.ts";
 import { cloudHomeConfigured } from "../cloud-home.ts";
@@ -48,7 +48,7 @@ import type {
 import { keepsOwnSetupOut, newEventId, newId } from "../contracts.ts";
 import { decodeCodexSelection, OFFICIAL_CODEX_PROVIDER, readCodexModelCatalog, STATIC_CODEX_MODELS } from "./codex-catalog.ts";
 import { codexBackgroundProviderArgs, codexBackgroundRoute, runCodexBackgroundRoute, runCodexOneShot } from "./codex-background-text.ts";
-import { augmentedPath } from "../env-path.ts";
+import { codexBaseEnv } from "./codex-env.ts";
 import { classifyError, computeBackoff, interruptibleDelay, RETRY_MAX_ATTEMPTS } from "./retry.ts";
 import { appendNative } from "./native.ts";
 import { answersAlone, permissionLaunchCwd, shellRequest } from "./permission-command.ts";
@@ -60,7 +60,7 @@ import { CodexDeviceAuthController } from "./codex-device-auth.ts"; import { mes
 import { codexAccountEmail, codexHome } from "./codex-identity.ts";
 import { keepChatsOutOfCodexHistory, linkSharedCodexHome } from "./codex-shared-home.ts";
 import { mcpAppApprovalForm, mcpAppApprovalText, mcpElicitationDeclined, plainRecord } from "./codex-app-approval.ts";
-import { archivedNativeCodexThread, CODEX_MISSING_CREDENTIALS, codexProviderMismatch, CODEX_SIGN_IN_EXPIRED, codexLimitFacts, codexNotSignedIn, CodexRpcError, codexSignInExpired, codexPlanModelRefused, codexSignInRefused, codexUserError, codexUserFailure, missingNativeCodexThread, type CodexRoute } from "./codex-errors.ts";
+import { archivedNativeCodexThread, CODEX_MISSING_CREDENTIALS, codexProviderMismatch, CODEX_SIGN_IN_EXPIRED, codexLimitFacts, codexNotSignedIn, codexOutputLost, CODEX_OUTPUT_LOST_MESSAGE, CodexRpcError, codexSignInExpired, codexPlanModelRefused, codexSignInRefused, codexUserError, codexUserFailure, missingNativeCodexThread, type CodexRoute } from "./codex-errors.ts";
 import { codexLoginCheck, readCodexLogin, storedCodexLogin } from "./codex-login.ts";
 import { keyRejected, noteKeyAccepted, noteKeyRejected } from "../key-rejections.ts";
 import { classifyResumeFailure, mayReplay, rebuiltSessionNotice, recoveryPromptFor } from "../resume-recovery.ts";
@@ -226,18 +226,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       : undefined;
     const planDirectory = join(DATA_DIR, "providers", "chatgpt-plan", createHash("sha256").update(instanceId).digest("hex"));
     const childEnv = (): Record<string, string | undefined> => {
-      const env: Record<string, string | undefined> = {
-        ...process.env,
-        ...input.environment,
-        PATH: augmentedPath(),
-        NPM_CONFIG_LOGLEVEL: "error",
-      };
-      // A leaked API key silently flips Codex's own ChatGPT login to pay-as-you-go.
-      delete env.OPENAI_API_KEY;
-      stripWorkspaceCredentialEnv(env);
-      delete env.SEIRA_CHATGPT_TOKEN;
-      delete env.SEIRA_CODEX_API_KEY;
-      for (const name of PLAN_TOKEN_BRIDGE_ENV) delete env[name];
+      const env = codexBaseEnv(input.environment);
       if (config.endpoint) {
         env.SEIRA_CODEX_API_KEY = input.environment.SEIRA_CODEX_API_KEY;
         env.CODEX_HOME = input.environment.CODEX_HOME;
@@ -1164,6 +1153,9 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         stderrSinceOutput += c;
         if (stderr.length > 8192) stderr = stderr.slice(-8192);
         if (stderrSinceOutput.length > 2048) stderrSinceOutput = stderrSinceOutput.slice(-2048);
+        if (abandoned || state.settled || stopRequested || !codexOutputLost(stderr)) return;
+        emit({ ...base(threadId, turnId), type: "runtime.error", message: CODEX_OUTPUT_LOST_MESSAGE });
+        void settle(false, "exit_before_result");
       });
       child.on("error", (e) => {
         if (abandoned) return;

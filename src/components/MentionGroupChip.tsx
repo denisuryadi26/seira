@@ -17,7 +17,6 @@ export function MentionGroupChipBadge({ chip }: { chip: MentionGroupChip }) {
         tabIndex={0}
         role="note"
         aria-label={label}
-        title={label}
         data-mention-group-chip={chip.label}
         data-mention-group-count={chip.count}
         onFocus={() => setOpen(true)}

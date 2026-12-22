@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Copy } from "lucide-react";
 import { ApiError } from "@/state/api";
-import { api } from "@/state/store";
+import { api, useStore } from "@/state/store";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { SETTINGS_INPUT, SettingRow, SettingsEmptyRow, SettingsField, SettingsGroup, SettingsRows, StatusDot } from "./SettingsPrimitives";
@@ -13,13 +13,23 @@ export interface LinkedAgent {
   id: string;
   kind: "a2a";
   name: string;
+  exposed?: string[];
   state: "online" | "offline" | "ended";
   outbound: { url: string; hasToken: boolean } | null;
   inbound: { urls: CardUrl[] } | null;
   problem: string | null;
 }
 
-interface LinkedServerAnswer { id: string; kind: string }
+interface LinkedServer {
+  id: string;
+  kind: "seira";
+  name: string;
+  state: LinkedAgent["state"];
+  noBots: boolean;
+}
+
+type ServerLink = Omit<LinkedServer, "noBots"> & { exposed: string[] };
+type LinkedServerAnswer = LinkedAgent | ServerLink;
 interface MadeAnswer { server: LinkedAgent; token?: string; urls: CardUrl[] }
 /** A token the server made. It lives only in this state: closing the card, leaving the page or removing the agent drops it. */
 interface Reveal { id: string; name: string; token: string; urls: CardUrl[] }
@@ -58,7 +68,35 @@ function TokenCard({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) {
   );
 }
 
+/** The bots of this server one agent may call. Only ticked bots on the list are saved, so an id of a hidden or deleted bot drops out. */
+function BotPicker({ agent, busy, onSave, onClose }: { agent: LinkedAgent; busy: boolean; onSave: (ids: string[]) => void; onClose: () => void }) {
+  const { state } = useStore();
+  const bots = state.bots.filter((bot) => !bot.hidden);
+  const [picked, setPicked] = useState<string[]>(() => agent.exposed ?? []);
+  const save = () => onSave(picked.filter((id) => bots.some((bot) => bot.id === id)));
+  const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((one) => one !== id) : [...now, id]));
+  return (
+    <div data-linked-agent-bots="" className="flex flex-col gap-2 px-4 pb-4 pt-1">
+      <p className="text-[12px] leading-4 text-ink-secondary">{t("linkedAgents.botsHint", { name: agent.name })}</p>
+      {bots.length === 0 && <p className="text-[12px] leading-4 text-ink-secondary">{t("linkedAgents.botsNone")}</p>}
+      {bots.map((bot) => (
+        <label key={bot.id} className="flex items-center gap-2 text-[13px] leading-[18px] text-ink">
+          <input type="checkbox" checked={picked.includes(bot.id)} disabled={busy} onChange={() => toggle(bot.id)} />
+          {bot.name}
+        </label>
+      ))}
+      <div className="flex items-center justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onClose} className="ui-button ui-button-sm">{t("linkedAgents.cancel")}</button>
+        <button type="button" disabled={busy} data-linked-agent-bots-save="" onClick={save} className="ui-button ui-button-md ui-button-primary rounded-full">
+          {busy ? t("linkedAgents.savingBots") : t("linkedAgents.saveBots")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function LinkedAgentsSettings() {
+  const [servers, setServers] = useState<LinkedServer[] | null>(null);
   const [agents, setAgents] = useState<LinkedAgent[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [open, setOpen] = useState(false);
@@ -71,6 +109,7 @@ export function LinkedAgentsSettings() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -78,7 +117,11 @@ export function LinkedAgentsSettings() {
     const controller = new AbortController();
     void api(BASE, { signal: controller.signal })
       .then((answer: { servers?: LinkedServerAnswer[] }) => {
-        if (!controller.signal.aborted) setAgents((answer.servers ?? []).filter(isAgent));
+        if (controller.signal.aborted) return;
+        const links = answer.servers ?? [];
+        setServers(links.filter((link): link is ServerLink => link.kind === "seira")
+          .map(({ id, kind, name, state, exposed }) => ({ id, kind, name, state, noBots: exposed.length === 0 })));
+        setAgents(links.filter(isAgent));
       })
       .catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => { alive.current = false; controller.abort(); };
@@ -132,6 +175,21 @@ export function LinkedAgentsSettings() {
     } finally { if (alive.current) setBusy(null); }
   };
 
+  const saveBots = async (agent: LinkedAgent, exposed: string[]) => {
+    setBusy(agent.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const made: { server: LinkedAgent } = await api(`${BASE}/${agent.id}`, { method: "PATCH", body: JSON.stringify({ exposed }) });
+      if (!alive.current) return;
+      upsert(made.server);
+      setChoosing(null);
+      setNotice(t("linkedAgents.botsSaved"));
+    } catch (cause) {
+      if (alive.current) setError(failure(cause));
+    } finally { if (alive.current) setBusy(null); }
+  };
+
   const remove = async (agent: LinkedAgent) => {
     setBusy(agent.id);
     setError(null);
@@ -148,9 +206,21 @@ export function LinkedAgentsSettings() {
     } finally { if (alive.current) setBusy(null); }
   };
 
-  const stateText = (agent: LinkedAgent) => (agent.state === "online" ? t("linkedAgents.state.online") : agent.state === "offline" ? t("linkedAgents.state.offline") : t("linkedAgents.state.ended"));
+  const stateText = (agent: LinkedAgent | LinkedServer) => (agent.state === "online" ? t("linkedAgents.state.online") : agent.state === "offline" ? t("linkedAgents.state.offline") : t("linkedAgents.state.ended"));
 
-  return (
+  return <>
+    <SettingsGroup label={t("linkedServers.title")} block="linked-servers">
+      <SettingsRows>
+        {servers === null && !loadError && <SettingsSkeletonRows />}
+        {loadError && <SettingsEmptyRow><span role="alert" className="text-danger">{t("linkedServers.loadFailed")}</span></SettingsEmptyRow>}
+        {servers?.length === 0 && <SettingsEmptyRow>{t("linkedServers.empty")}</SettingsEmptyRow>}
+        {servers?.map((server) => (
+          <SettingRow key={server.id} title={server.name} subtitle={server.noBots ? t("linkedServers.noBots") : undefined}>
+            <span className="text-[12px] leading-4 text-ink-secondary">{stateText(server)}</span>
+          </SettingRow>
+        ))}
+      </SettingsRows>
+    </SettingsGroup>
     <SettingsGroup label={t("linkedAgents.title")} block="linked-agents" description={t("linkedAgents.description")}
       actions={<button type="button" className="ui-button ui-button-sm" aria-expanded={open} data-linked-agent-open="" onClick={() => { setOpen(!open); setError(null); }}>
         {open ? t("common.close") : t("linkedAgents.add")}
@@ -187,7 +257,8 @@ export function LinkedAgentsSettings() {
         )}
         {reveal && <TokenCard reveal={reveal} onDone={() => setReveal(null)} />}
         {agents?.map((agent) => (
-          <SettingRow key={agent.id} title={agent.name}
+          <Fragment key={agent.id}>
+          <SettingRow title={agent.name}
             subtitle={<><StatusDot tone={agent.state === "online" ? "success" : agent.state === "offline" ? "warning" : null} />{stateText(agent)}
               {agent.outbound && <> · <span className="break-all">{agent.outbound.url}</span></>}
               {agent.inbound && <> · {t("linkedAgents.callsIn")}</>}</>}
@@ -197,16 +268,19 @@ export function LinkedAgentsSettings() {
               <button type="button" disabled={busy !== null} data-danger="" data-linked-agent-remove-confirm="" onClick={() => void remove(agent)} className="ui-button ui-button-sm">{t("linkedAgents.removeConfirm")}</button>
               <button type="button" disabled={busy !== null} onClick={() => setConfirming(null)} className="ui-button ui-button-sm">{t("linkedAgents.cancel")}</button>
             </> : <>
+              {agent.inbound && <button type="button" disabled={busy !== null} data-linked-agent-bots-button="" aria-expanded={choosing === agent.id} aria-label={t("linkedAgents.botsFor", { name: agent.name })} onClick={() => { setChoosing(choosing === agent.id ? null : agent.id); setError(null); setNotice(null); }} className="ui-button ui-button-sm">{t("linkedAgents.bots")}</button>}
               <button type="button" disabled={busy !== null} data-linked-agent-token-button="" aria-label={t("linkedAgents.newTokenFor", { name: agent.name })} onClick={() => void newToken(agent)} className="ui-button ui-button-sm">
                 {busy === agent.id ? t("linkedAgents.making") : t("linkedAgents.newToken")}
               </button>
               <button type="button" disabled={busy !== null} data-linked-agent-remove="" aria-label={t("linkedAgents.removeFor", { name: agent.name })} onClick={() => setConfirming(agent.id)} className="ui-button ui-button-sm">{t("linkedAgents.remove")}</button>
             </>}
           </SettingRow>
+          {choosing === agent.id && <BotPicker agent={agent} busy={busy === agent.id} onSave={(ids) => void saveBots(agent, ids)} onClose={() => setChoosing(null)} />}
+          </Fragment>
         ))}
         {!open && error && <SettingsEmptyRow><span role="alert" className="text-danger">{error}</span></SettingsEmptyRow>}
         {notice && <SettingsEmptyRow><span role="status">{notice}</span></SettingsEmptyRow>}
       </SettingsRows>
     </SettingsGroup>
-  );
+  </>;
 }

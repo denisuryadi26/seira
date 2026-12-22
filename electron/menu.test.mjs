@@ -276,4 +276,32 @@ describe("buildApplicationMenu", () => {
     }
     expect(onResetPosition).toHaveBeenCalledTimes(3);
   });
+
+  it("offers to bring the bots back in place of This computer while its copy is stopped", () => {
+    for (const platform of ["darwin", "linux", "win32"]) {
+      const first = (options) => build(platform, options).find((entry) => entry.label === "Server").submenu[0];
+      expect(first({})).toMatchObject({ label: "This computer", type: "radio" });
+      const onSwitch = vi.fn(), back = first({ bringBack: true, onSwitch });
+      expect(back).toMatchObject({ label: "Bring bots back to this computer" });
+      expect(back.type).toBeUndefined();
+      back.click();
+      expect(onSwitch).toHaveBeenCalledWith("local");
+    }
+  });
+
+  it("leaves This computer and its workspaces out while the app is only for saved servers, with one item that shows them again", () => {
+    const lab = { id: "lab", name: "Lab", kind: "local", dataDir: "/data/lab" };
+    for (const platform of ["darwin", "linux", "win32"]) {
+      const items = (options) => build(platform, { environments: [...environments, lab], sublabels: { lab: "lab" }, ...options }).find((entry) => entry.label === "Server").submenu;
+      const labels = (options) => items(options).map((item) => item.label);
+      expect(labels({})).toEqual(expect.arrayContaining(["This computer", "Lab — lab"]));
+      const onShowLocal = vi.fn();
+      expect(labels({ onShowLocal })).not.toContain("This computer");
+      expect(labels({ onShowLocal })).not.toContain("Lab — lab");
+      const show = items({ onShowLocal }).find((item) => item.id === "show-local");
+      expect(show.label).toBe("Show This computer again");
+      show.click();
+      expect(onShowLocal).toHaveBeenCalledOnce();
+    }
+  });
 });

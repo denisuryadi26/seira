@@ -34,12 +34,13 @@ import { FailedTurnRow, MessageBoundary } from "./ChatView";
 import { BOT_TURN_INDENT, SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_USER_BUBBLE, SIMPLE_USER_MAX } from "./chat-bubble";
 import { ReplyBlocks } from "./ReplyBlocks";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction } from "./MessageActions";
+import { CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction, ReplyInThreadAction } from "./MessageActions";
 import { ReactAction, ReactionChips, useCanReact } from "./Reactions";
-import { RoomThreadPill } from "./RoomThreadPill";
-import { RoomThreadPanel } from "./RoomThreadPanel";
+import { loadedThreadReplies, RoomThreadCopyLink, RoomThreadPill, shownInRoom } from "./RoomThreadPill";
+import { canReplyInThread, replyInThread, RoomThreadPanel } from "./RoomThreadPanel";
+import { RoomThreadSummaries } from "./RoomThreadSummaries";
 import { ClusterLabel } from "./RoomClusterLabel";
-import { replyAndCopy, roomPin, useBotMessageMenu, userMessageMenu, userSaveItems } from "./message-menu";
+import { copyItem, replyAndCopy, replyInThreadItem, roomPin, useBotMessageMenu, userMessageMenu, userSaveItems } from "./message-menu";
 import { forkMessageItem, ForkLinks } from "./ForkMessage";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { RawMarkdownView, RawToggleAction } from "./RawMarkdownToggle";
@@ -140,7 +141,7 @@ const USER_COLLAPSE_LINES = 8;
 
 function RoomTextMessage({
   group,
-  message: m,
+  message: m, loadedReplies,
   members,
   transcript,
   emerging,
@@ -150,7 +151,7 @@ function RoomTextMessage({
   phone,
 }: {
   group: Group;
-  message: Message;
+  message: Message; loadedReplies?: number;
   members: Bot[];
   transcript: Message[];
   emerging: boolean;
@@ -181,6 +182,10 @@ function RoomTextMessage({
   const localVoice = !state.config?.macAppStore && localSystemVoiceActive();
   const botText = rawText; const teammates = useTeammates(); const peers = useMemo(() => [...members, ...(group.dm ? [] : roomDepartments(members).map(({ name }) => ({ name }))), ...teammates.peers], [group.dm, members, teammates]);
   const pin = roomPin(group, m, dispatch);
+  const threadable = !group.dm && canReplyInThread(m);
+  const openThread = () => replyInThread(dispatch, group.threadId, m);
+  const replyItems = (text: string) => group.dm ? replyAndCopy(() => onReply(m), text) : [...(threadable ? [replyInThreadItem(openThread)] : []), ...copyItem(text)];
+  const replyAction = group.dm ? <ReplyAction onReply={() => onReply(m)} /> : threadable && <ReplyInThreadAction onReply={openThread} />;
   const forkAction = !phone && !group.dm && m.kind === "text" && !m.id.startsWith("optimistic-")
     ? [forkMessageItem({ kind: "group", ownerId: group.id, threadId: group.threadId, messageId: m.id }, dispatch, roomThreadWorking(group, group.threadId))] : [];
   const botMenu = useBotMessageMenu({
@@ -201,8 +206,8 @@ function RoomTextMessage({
   const blocks = useMemo(() => simple && !user && !viewRaw && botText.trim() ? splitReplyBlocks(botText) : null, [simple, user, viewRaw, botText]);
   const tabled = Boolean(blocks?.some((block) => block.kind === "table"));
   const botActions = !user && (
-    <MessageActions side="bot" forceOpen={viewRaw || speaking} menu={[...botMenu, ...forkAction]} contextItems={replyAndCopy(() => onReply(m), botText)}>
-      <ReplyAction onReply={() => onReply(m)} />
+    <MessageActions side="bot" forceOpen={viewRaw || speaking} menu={[...botMenu, ...forkAction]} contextItems={replyItems(botText)}>
+      {replyAction}
       {canReact && m.from && <ReactAction threadId={group.threadId} message={m} />}
       {botText && <CopyButton text={botText} className={messageActionClass} />}
       {botText && viewRaw && <RawToggleAction active onToggle={() => setViewRaw(false)} className={messageActionClass} />}
@@ -214,8 +219,8 @@ function RoomTextMessage({
       {speaker && <div className="mb-0.5 px-1 text-right text-[13px] [overflow-wrap:anywhere] font-semibold text-ink-secondary">{speaker}</div>}
       <div className={cn("flex w-full items-end gap-1.5", user ? "justify-end" : "justify-start")}>
         {user && (
-          <MessageActions side="user" menu={[...userMessageMenu({ messageId: m.id, pin, save: userSaveItems(botMenu) }), ...forkAction]} contextItems={replyAndCopy(() => onReply(m), display)}>
-            <ReplyAction onReply={() => onReply(m)} />
+          <MessageActions side="user" menu={[...userMessageMenu({ messageId: m.id, pin, save: userSaveItems(botMenu) }), ...forkAction]} contextItems={replyItems(display)}>
+            {replyAction}
             {Boolean(display.trim()) && <CopyButton text={display} className={messageActionClass} />}
           </MessageActions>
         )}
@@ -243,9 +248,9 @@ function RoomTextMessage({
                   message={target}
                   fallbackName={t("room.fallbackBot")}
                   compact
-                  onJump={() =>
-                    dispatch({ type: "focusMessage", threadId: group.threadId, messageId: target.id })
-                  }
+                  onJump={() => dispatch(shownInRoom(target)
+                    ? { type: "focusMessage", threadId: group.threadId, messageId: target.id }
+                    : { type: "selectRoomThreadRoot", threadId: group.threadId, rootId: target.threadRootId! })}
                 />
               </div>
             ) : null;
@@ -312,7 +317,8 @@ function RoomTextMessage({
         </span>
       </div>
       <ReactionChips threadId={group.threadId} message={m} bots={members} align={user ? "end" : "start"} canReact={canReact} />
-      <RoomThreadPill threadId={group.threadId} message={m} dispatch={dispatch} />
+      <RoomThreadPill threadId={group.threadId} message={m} loaded={loadedReplies} dispatch={dispatch} />
+      {m.alsoInRoom && m.threadRootId && <RoomThreadCopyLink threadId={group.threadId} rootId={m.threadRootId} root={transcript.find((candidate) => candidate.id === m.threadRootId)} dispatch={dispatch} />}
       <ForkLinks kind="group" ownerId={group.id} threadId={group.threadId} messageId={m.id} phone={phone} />
       {!user && m.routedBy && <RoutedByLine routedBy={m.routedBy} />}
     </div>
@@ -347,9 +353,9 @@ export const Transcript = memo(function Transcript({
   const showToolCalls = showToolCallsEnabled(state.config, advanced);
   const canReact = useCanReact(group.threadId); const teammatePeers = useTeammates().peers;
   const memberOf = (id?: string) => members.find((b) => b.id === id); const messages = useLiveTranscript(group.threadId, saved, transcript, members, roomThreadSpeakerId(group, group.threadId));
-  const folds = useMemo(() => roomTurnFolds(messages), [messages, locale]);
+  const folds = useMemo(() => roomTurnFolds(messages), [messages, locale]); const loadedReplies = useMemo(() => loadedThreadReplies(messages), [messages]);
   const items = useMemo(() => groupActivityRuns(messages.filter(message =>
-    !folds.hiddenIds.has(message.id) &&
+    !folds.hiddenIds.has(message.id) && shownInRoom(message) &&
     (message.kind !== "activity" || roomActivityVisible(message, showToolCalls)))), [messages, showToolCalls, folds]);
   const newestMessageId = messages.at(-1)?.id;
   const newestUserMessageId = [...messages].reverse().find((message) => message.role === "user")?.id;
@@ -382,7 +388,7 @@ export const Transcript = memo(function Transcript({
       text: retryRequest.text,
       threadId: group.threadId,
       mode: retryRequest.mode,
-      ...(retryRequest.replyToId ? { replyToId: retryRequest.replyToId } : {}),
+      ...(retryRequest.replyToId ? { replyToId: retryRequest.replyToId } : {}), ...(retryRequest.threadRootId ? { threadRootId: retryRequest.threadRootId, ...(retryRequest.alsoInRoom ? { alsoInRoom: true } : {}) } : {}),
     });
   }, [dispatch, group.id, group.threadId, retryRequest, roomBusy]);
   const focus = state.focusMessage;
@@ -499,7 +505,7 @@ export const Transcript = memo(function Transcript({
             !user && isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length ? null : (
               <RoomTextMessage
                 group={group}
-                message={m}
+                message={m} loadedReplies={loadedReplies.get(m.id)}
                 members={members}
                 transcript={transcript}
                 emerging={m.id === emergingId}
@@ -535,7 +541,7 @@ export const Transcript = memo(function Transcript({
                   <div key={note.id} className="contents" data-mid={note.id}>
                     <RoomTextMessage
                       group={group}
-                      message={note}
+                      message={note} loadedReplies={loadedReplies.get(note.id)}
                       members={members}
                       transcript={transcript}
                       emerging={false}
@@ -680,8 +686,8 @@ export function GroupView({ group, inForkPanel = false }: { group: Group; inFork
       {membersOpen && !remoteClient && !group.dm && (
         <ManageMembersPanel group={group} onClose={closeMembers} triggerRef={membersTriggerRef} />
       )}
-      {!inForkPanel && state.roomThreadRoot?.threadId === group.threadId && (
-        <RoomThreadPanel key={state.roomThreadRoot.rootId} group={group} rootId={state.roomThreadRoot.rootId} dispatch={dispatch} />
+      {state.roomThreadRoot?.threadId === group.threadId && (
+        <RoomThreadPanel key={state.roomThreadRoot.rootId} group={group} rootId={state.roomThreadRoot.rootId} focusRequest={state.roomThreadRoot.focusRequest} dispatch={dispatch} />
       )}
       <GlassScrollFrame className="flex-1 [--glass-tint:var(--color-app)]">
       {/* z-[25]: above the room set-up card (z-20), below the GroupCallOverlay (z-30). */}
@@ -726,6 +732,7 @@ export function GroupView({ group, inForkPanel = false }: { group: Group; inFork
       {!setupPending && !group.dm && <RoomHoldsBanner group={group} members={members} />}
 
       {!setupPending && !simpleHeader && !advancedHeader && <RoomBulletin group={group} remoteClient={remoteClient} />}
+      {!setupPending && !inForkPanel && <RoomThreadSummaries group={group} dispatch={dispatch} />}
 
       {!setupPending && folderOpen && !group.dm && (
         <div className="w-full px-5">

@@ -85,6 +85,13 @@ where they belong instead of adding new places.
   built-in workflow "Review bot work", which a run that needs a look starts. Its rules decide when, and its bot
   step writes only text: the cause shown in the run's sheet. It changes nothing, reaches no connected app and
   runs at most 20 times a day. Turning it off removes the workflow.
+  A tenth (2026-12-22): **Continue work after the limit resets** in Settings → AI → When a limit is reached.
+  It is on by default, because work a usage limit cut off should not wait for a click. It creates the same one-time
+  automation as the chat's Continue button. The chat says when it runs and offers **Don't continue**. A message from
+  the person replaces it, and after three in a row that meet the limit again the person decides. Off, nothing new
+  is created and what waits is removed; the button stays.
+  An eleventh (2026-12-22): **Rotate accounts at the usage limit** in Settings → AI, in Advanced. It is Experimental and
+  off by default. It is the one switch with a warning to agree to first, because it can break a provider's terms.
 - **Glance is the one place outside the window** (2026-11-23). It is a small
   visor at the top centre of the screen in the desktop app. On Linux Wayland
   the visor shows through a small X11 (XWayland) helper process, because a
@@ -101,6 +108,8 @@ where they belong instead of adding new places.
 - **No new asks.** No new permission asks, approval cards, confirm dialogs,
   nags or waits that interrupt the person, and no default below Full access.
   A bot gets on with the work; a change that needs undoing gets **Undo**.
+  One exception: a room message whose group tags (`@room`, `@Operations`) would
+  wake more than five bots asks before it is sent.
 - **Bots set themselves up.** A new bot asks its questions in chat
   (`/setup`). Don't add form fields for things the bot can learn by asking.
 - **Simple mode comes first.** It is the default for new installs. Design the

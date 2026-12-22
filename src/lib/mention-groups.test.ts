@@ -34,4 +34,19 @@ describe("resolveMentionGroupChips", () => {
     const withRoomBot: GroupMentionPeer[] = [...peers, { id: "r", name: "room" }];
     expect(resolveMentionGroupChips("@room", withRoomBot, "room")).toEqual([]);
   });
+
+  it("lets a longer bot name win over a department tag", () => {
+    const withOpsLead: GroupMentionPeer[] = [...peers, { id: "ol", name: "Ops Lead" }];
+    expect(resolveMentionGroupChips("@Ops Lead hi", withOpsLead, "room")).toEqual([]);
+  });
+
+  it("lets a department starting with a whole-room tag win over @all", () => {
+    const withAllHands: GroupMentionPeer[] = [
+      { id: "a", name: "Atlas", section: "All Hands" },
+      { id: "b", name: "Beacon", section: "Sales" },
+    ];
+    expect(resolveMentionGroupChips("@All Hands hi", withAllHands, "room")).toEqual([
+      { tag: "@All Hands", label: "All Hands", count: 1, members: ["Atlas"] },
+    ]);
+  });
 });

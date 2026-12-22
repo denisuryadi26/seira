@@ -7,8 +7,11 @@ import { setLocale } from "@/lib/i18n";
 import { ApiError } from "@/state/api";
 import { LinkedAgentsSettings } from "./LinkedAgentsSettings";
 
-const fixture = vi.hoisted(() => ({ api: vi.fn() }));
-vi.mock("@/state/store", () => ({ api: fixture.api }));
+const fixture = vi.hoisted(() => ({
+  api: vi.fn(),
+  bots: [{ id: "scout", name: "Scout" }, { id: "atlas", name: "Atlas" }, { id: "secret", name: "Secret bot", hidden: true }] as Array<{ id: string; name: string; hidden?: boolean }>,
+}));
+vi.mock("@/state/store", () => ({ api: fixture.api, useStore: () => ({ state: { bots: fixture.bots } }) }));
 
 const BASE = "/api/linked-servers";
 const ID = "0123456789abcdef";
@@ -68,13 +71,28 @@ afterEach(async () => {
 });
 
 describe("the list", () => {
-  it("shows only A2A agents, with their state and address", async () => {
+  it("keeps Seira servers separate from A2A agents and their controls", async () => {
     await mount([seiraLink, agent(ID, "Partner agent", { outbound: { url: "https://agent.example/rpc", hasToken: true }, inbound: { urls: [] } })]);
     expect(host.textContent).toContain("Partner agent");
     expect(host.textContent).toContain("Online");
     expect(host.textContent).toContain("https://agent.example/rpc");
     expect(host.textContent).toContain("Can call this server");
-    expect(host.textContent).not.toContain("Other Seira");
+    const links = host.querySelector('[data-settings-block="linked-servers"]');
+    expect(links?.textContent).toContain("Other Seira");
+    expect(links?.textContent).toContain("Online");
+    expect(links?.textContent).toContain("This server cannot reach any bot here.");
+    expect(links?.textContent).not.toContain("Partner agent");
+    expect(links?.querySelector("button")).toBeNull();
+    expect(host.querySelector('[data-settings-block="linked-agents"]')?.textContent).not.toContain("Other Seira");
+    expect(fixture.api).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the state without listing shared bot IDs", async () => {
+    await mount([{ ...seiraLink, state: "offline", exposed: ["private-bot-id"] }]);
+    const links = host.querySelector('[data-settings-block="linked-servers"]');
+    expect(links?.textContent).toContain("Offline");
+    expect(links?.textContent).not.toContain("cannot reach");
+    expect(links?.innerHTML).not.toContain("private-bot-id");
   });
 
   it("says why an agent is offline", async () => {
@@ -85,12 +103,14 @@ describe("the list", () => {
 
   it("says so when the list is empty and when it cannot load", async () => {
     await mount([]);
+    expect(host.textContent).toContain("No linked servers yet.");
     expect(host.textContent).toContain("No linked agents yet.");
     await act(async () => root.unmount());
     root = createRoot(host);
     fixture.api.mockRejectedValueOnce(new Error("boom"));
     await act(async () => { root.render(createElement(LinkedAgentsSettings)); });
     await vi.waitFor(() => expect(host.textContent).toContain("Linked agents could not be loaded."));
+    expect(host.textContent).toContain("Linked servers could not be loaded.");
   });
 });
 
@@ -264,5 +284,67 @@ describe("remove", () => {
     await click("Remove agent");
     expect(host.textContent).toContain("Partner agent");
     expect(host.querySelector('[role="alert"]')!.textContent).toBe("That link is not here.");
+  });
+});
+
+describe("choose the bots an agent may call", () => {
+  const box = (name: string) => [...host.querySelectorAll<HTMLInputElement>('[data-linked-agent-bots] input[type="checkbox"]')].find((one) => one.parentElement?.textContent === name)!;
+  const caller = (exposed: string[] = []) => agent(ID, "Partner agent", { exposed, inbound: { urls: [] } });
+  const tick = async (name: string) => act(async () => { box(name).click(); });
+
+  it("offers visible bots only, with the ones already exposed ticked", async () => {
+    await mount([caller(["atlas"])]);
+    await click("Choose the bots Partner agent may call");
+    expect(box("Scout").checked).toBe(false);
+    expect(box("Atlas").checked).toBe(true);
+    expect(host.textContent).not.toContain("Secret bot");
+  });
+
+  it("saves the picked ids with PATCH and shows the saved list", async () => {
+    await mount([caller()]);
+    await click("Choose the bots Partner agent may call");
+    await tick("Scout");
+    await tick("Atlas");
+    fixture.api.mockResolvedValueOnce({ server: agent(ID, "Partner agent", { exposed: ["scout", "atlas"] }) });
+    await click("Save bots");
+    const [path, init] = callsTo("PATCH")[0]!;
+    expect(path).toBe(`${BASE}/${ID}`);
+    expect(JSON.parse(init.body)).toEqual({ exposed: ["scout", "atlas"] });
+    expect(host.textContent).toContain("Bots saved.");
+    expect(host.querySelector("[data-linked-agent-bots]")).toBeNull();
+  });
+
+  it("saves only bots that are on the list, not a hidden or deleted one the agent still had", async () => {
+    await mount([caller(["atlas", "secret", "deleted-bot"])]);
+    await click("Choose the bots Partner agent may call");
+    await tick("Scout");
+    fixture.api.mockResolvedValueOnce({ server: caller(["atlas", "scout"]) });
+    await click("Save bots");
+    expect(JSON.parse(callsTo("PATCH")[0]![1].body)).toEqual({ exposed: ["atlas", "scout"] });
+  });
+
+  it("offers no picker for an agent that does not call in", async () => {
+    await mount([agent(ID, "Partner agent", { outbound: { url: "https://agent.example/rpc", hasToken: true } })]);
+    expect(button("Choose the bots Partner agent may call")).toBeUndefined();
+  });
+
+  it("shows the server's sentence for a refused id and keeps the picker open", async () => {
+    await mount([caller()]);
+    await click("Choose the bots Partner agent may call");
+    await tick("Scout");
+    fixture.api.mockRejectedValueOnce(refused("One of those bots is not here.", 400));
+    await click("Save bots");
+    expect(host.textContent).toContain("One of those bots is not here.");
+    expect(host.querySelector("[data-linked-agent-bots]")).not.toBeNull();
+  });
+
+  it("shows one plain line for a server fault", async () => {
+    await mount([caller()]);
+    await click("Choose the bots Partner agent may call");
+    await tick("Scout");
+    fixture.api.mockRejectedValueOnce(refused("stack trace detail", 500));
+    await click("Save bots");
+    expect(host.textContent).toContain("That did not work. Try again.");
+    expect(host.textContent).not.toContain("stack trace detail");
   });
 });

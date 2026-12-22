@@ -217,6 +217,14 @@ describe("Panel pane 2 thread actions, for a bot", () => {
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
+  it("marks a read bot thread unread from the row menu", async () => {
+    await draw();
+    const menu = openMenu("n-open");
+    expect([...menu.querySelectorAll<HTMLElement>("[data-panel-action]")].map((item) => item.dataset.panelAction)).toEqual(["rename", "pin", "unread", "snooze", "archive", "delete"]);
+    click(menuItem("unread"));
+    expect(requests).toContainEqual({ url: "/api/bots/nova/read", body: JSON.stringify({ threadId: "n-open", unread: true }) });
+  });
+
   it("unarchives and stops snoozing from the Archived and Snoozed lists", async () => {
     await draw();
     unfold("archived");
@@ -234,12 +242,14 @@ describe("Panel pane 2 thread actions, for a bot", () => {
   it("selects several: Mark read, Archive with Undo, Delete asks first, Esc leaves", async () => {
     await draw();
     click(document.querySelector("[data-panel-select]"));
-    expect(row("n-alpha").getAttribute("role")).toBe("checkbox");
+    expect(row("n-alpha").getAttribute("role")).toBe("option");
+    expect(row("n-alpha").closest('[role="listbox"]')!.getAttribute("aria-multiselectable")).toBe("true");
     click(row("n-alpha"));
     click(row("n-beta"));
     click(row("n-run"));
-    expect(row("n-alpha").getAttribute("aria-checked")).toBe("true");
-    expect(row("n-run").getAttribute("aria-checked")).toBe("false");
+    expect(row("n-alpha").getAttribute("aria-selected")).toBe("true");
+    expect(row("n-run").getAttribute("aria-selected")).toBe("false");
+    expect(row("n-run").getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector("[data-panel-select-bar]")?.textContent).toContain(t("task.bulk.selected", { count: 2 }));
     click(document.querySelector('[data-panel-bulk="read"]'));
     expect(requests.filter((request) => request.url === "/api/bots/nova/read").map((request) => request.body)).toEqual([JSON.stringify({ threadId: "n-beta" })]);
@@ -253,7 +263,8 @@ describe("Panel pane 2 thread actions, for a bot", () => {
     ]);
     key(document.body, { key: "Escape" });
     expect(document.querySelector("[data-panel-select-bar]")).toBeNull();
-    expect(row("n-alpha").getAttribute("role")).toBeNull();
+    expect(row("n-alpha").getAttribute("aria-selected")).toBe("false");
+    expect(row("n-alpha").closest('[role="listbox"]')!.hasAttribute("aria-multiselectable")).toBe(false);
   });
 
   it("deletes several only after the bulk confirm", async () => {
@@ -270,12 +281,21 @@ describe("Panel pane 2 thread actions, for a bot", () => {
 });
 
 describe("Panel pane 2 thread actions, for a room", () => {
-  it("renames, pins, marks read and deletes through the room's own actions, with no snooze", async () => {
+  it("renames, pins, marks read, snoozes and deletes through the room's own actions", async () => {
     await draw(launch);
     const menu = openMenu("r-plan");
-    expect([...menu.querySelectorAll<HTMLElement>("[data-panel-action]")].map((item) => item.dataset.panelAction)).toEqual(["rename", "pin", "read", "archive", "delete"]);
+    expect([...menu.querySelectorAll<HTMLElement>("[data-panel-action]")].map((item) => item.dataset.panelAction)).toEqual(["rename", "pin", "read", "snooze", "archive", "delete"]);
     click(menuItem("read"));
     expect(requests).toContainEqual({ url: "/api/groups/room-1/read", body: JSON.stringify({ threadId: "r-plan" }) });
+    const oldMenu = openMenu("r-old");
+    expect([...oldMenu.querySelectorAll<HTMLElement>("[data-panel-action]")].map((item) => item.dataset.panelAction)).toEqual(["rename", "pin", "unread", "snooze", "archive", "delete"]);
+    click(menuItem("unread"));
+    expect(requests).toContainEqual({ url: "/api/groups/room-1/read", body: JSON.stringify({ threadId: "r-old", unread: true }) });
+    openMenu("r-old");
+    click(menuItem("snooze"));
+    expect(sent("snoozeGroupTask")).toEqual([{ type: "snoozeGroupTask", groupId: "room-1", threadId: "r-old", snoozedUntil: expect.any(Number) }]);
+    key(document.body, { key: "z", ctrlKey: true });
+    expect(sent("snoozeGroupTask")[1]).toEqual({ type: "snoozeGroupTask", groupId: "room-1", threadId: "r-old", snoozedUntil: null });
     click(rowAction("r-plan", "pin"));
     expect(sent("pinGroupTask")).toEqual([{ type: "pinGroupTask", groupId: "room-1", threadId: "r-plan", pinned: true, title: "Plan" }]);
     key(row("r-old"), { key: "F2" });

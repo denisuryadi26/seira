@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -26,7 +27,7 @@ it("runs a member's conversation on a shared self-hosted server without a shell"
     const peer = (await runControlSeira(["new-bot", "--name", "Peer", "--url", url]) as any).bot as { id: string };
     await waitForExit(server, { signal: "SIGTERM" });
     const configPath = join(dataDir, "config.json");
-    writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), signIn: { admins: [], members: [MEMBER] } }, null, 2));
+    writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), signIn: { admins: [], members: [MEMBER], trusted: ["gone@example.test"] } }, null, 2));
     const registry = new SessionRegistry({ file: join(dataDir, "sessions.json"), emailScopes: () => ["client"] });
     const token = registry.issue({ label: MEMBER, email: MEMBER, scopes: ["client"] }).token;
     registry.close();
@@ -38,6 +39,8 @@ it("runs a member's conversation on a shared self-hosted server without a shell"
     await expect.poll(async () => {
       try { return (await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1_000) })).ok; } catch { return false; }
     }, { timeout: hostTimeout(30_000) }).toBe(true);
+    // Trust saved for someone no longer on the users list is gone once the server has started.
+    expect(JSON.parse(readFileSync(configPath, "utf8")).signIn.trusted).toEqual([]);
 
     const api = async (method: string, path: string, body?: unknown) => {
       const response = await fetch(url + path, { method, headers: { "content-type": "application/json", origin: url, authorization: `Bearer ${token}` },
@@ -47,12 +50,12 @@ it("runs a member's conversation on a shared self-hosted server without a shell"
       return result;
     };
     const turnArgv = async (threadId: string) => {
-      for (const name of readdirSync(dumps)) rmSync(join(dumps, name));
-      await api("POST", `/api/bots/${bot.id}/messages`, { text: "hello", threadId });
+      const text = `hello ${randomUUID()}`;
+      await api("POST", `/api/bots/${bot.id}/messages`, { text, threadId });
       let argv: string[] = [];
       await expect.poll(() => {
-        const files = readdirSync(dumps).filter((name) => name.endsWith(".json"));
-        argv = files.length ? JSON.parse(readFileSync(join(dumps, files.at(-1)!), "utf8")).argv : [];
+        const turns = readdirSync(dumps).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(dumps, name), "utf8")) as { argv: string[]; prompt?: unknown });
+        argv = turns.find((turn) => JSON.stringify(turn.prompt ?? "").includes(text))?.argv ?? [];
         return argv.length > 0;
       }, { timeout: hostTimeout(30_000) }).toBe(true);
       return argv;

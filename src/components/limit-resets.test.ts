@@ -342,6 +342,27 @@ describe("the bars", () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
+  it("show Codex's saved resets when there are any, and nothing while they are not known", () => {
+    const codex = (savedResets?: EngineLimit["savedResets"]): EngineLimit => ({ ...windows(38, 80), engine: "codex", name: "Codex", driver: "codex", ...(savedResets ? { savedResets } : {}) });
+    const line = (savedResets?: EngineLimit["savedResets"]) => mount(createElement(UsageRows, { limit: codex(savedResets) })).querySelector("[data-usage-saved-resets]")?.textContent;
+    const expires = new Date(2027, 0, 3, 9).getTime();
+    expect(line({ available: 2, nextExpiresAt: expires })).toBe("2 saved resetsone expires Jan 3");
+    expect(line({ available: 1, nextExpiresAt: expires })).toBe("1 saved resetexpires Jan 3");
+    expect(line({ available: 1, nextExpiresAt: RESET })).toBe("1 saved resetexpires 3:40 PM");
+    expect(line({ available: 3, nextExpiresAt: null })).toBe("3 saved resets");
+    expect(line({ available: 0, nextExpiresAt: null })).toBeUndefined();
+    expect(line()).toBeUndefined();
+  });
+
+  it("send a person to claude.ai for a Claude reset, only while Claude is at its limit", () => {
+    const link = (limit: EngineLimit) => mount(createElement(UsageRows, { limit })).querySelector<HTMLAnchorElement>("[data-usage-claude-reset]");
+    const shown = link(windows(100, 80, { blocked: true }))!;
+    expect(shown.textContent).toBe("Check for a reset on claude.ai");
+    expect(shown.href).toBe("https://claude.ai/settings/usage");
+    expect(link(windows(92, 80))).toBeNull();
+    expect(link({ ...windows(100, 80, { blocked: true }), driver: "codex" })).toBeNull();
+  });
+
   it("say how long ago the usage was read", () => {
     limits.rememberLimits({ checkedAt: NOW - 3 * 60_000, engines: [windows(38, 80)] });
     expect(mount(createElement(UsageRows, { limit: windows(38, 80) })).querySelector("[data-usage-checked]")?.textContent).toBe("checked 3 min ago");
@@ -379,6 +400,46 @@ describe("the chat", () => {
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "routinePatched", routine: created });
     // The button goes once React renders the update its answer set, which a busy runner can schedule after any one tick.
     await vi.waitFor(() => expect(container.textContent).not.toContain("Continue at"));
+  });
+
+  const waiting = (extra: Partial<Routine> = {}) => routine("auto", RESET + 60_000, {
+    sourceThreadId: "t-1", autoContinue: true, schedule: { type: "limit_reset", engine: "claude", repeat: "once", at: RESET + 60_000 }, ...extra,
+  });
+  const failedRow = (needsYou = true) => mount(createElement(FailedTurnRow, { tool: failedTurnTool("limit", { limitResetsAt: RESET }), engine: undefined, botId: "scout", threadId: "t-1", needsYou, onRetry: vi.fn() }));
+  const labels = (container: HTMLElement) => [...container.querySelectorAll("button")].map((candidate) => candidate.textContent?.trim());
+
+  it("says when the conversation continues by itself, and Don't continue calls it off", () => {
+    fixture.state = { ...fixture.state, routines: [waiting()] };
+    const container = failedRow();
+    expect(container.querySelector("[role=status]")?.textContent).toBe("Continues by itself at 3:41 PM");
+    expect(labels(container)).toEqual(["Don't continue"]);
+    flushSync(() => button(container, "Don't continue").click());
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "deleteRoutine", routineId: "auto" });
+  });
+
+  it("says it continues when the limit resets while the time is not known, and shows a queued one's own start", () => {
+    fixture.state = { ...fixture.state, routines: [waiting({ nextRunAt: null, schedule: { type: "limit_reset", engine: "claude", repeat: "once", at: null } })] };
+    expect(failedRow().querySelector("[role=status]")?.textContent).toBe("Continues by itself when the limit resets");
+    root!.unmount();
+    fixture.state = { ...fixture.state, routines: [waiting({ enabled: false, nextRunAt: null })], routineRuns: [{ id: "run", routineId: "auto", status: "queued", scheduledFor: RESET + 60_000, retryAt: RESET + 180_000 }] };
+    expect(failedRow().querySelector("[role=status]")?.textContent).toBe("Continues by itself at 3:43 PM");
+  });
+
+  it("offers the Continue button on a turn nothing continues: cancelled, another conversation's, or already started", () => {
+    for (const routines of [[], [waiting({ sourceThreadId: "t-2" })], [waiting({ enabled: false, nextRunAt: null })]]) {
+      fixture.state = { ...fixture.state, routines, routineRuns: [] };
+      const container = failedRow();
+      expect(container.querySelector("[role=status]")).toBeNull();
+      expect(labels(container)).toEqual(["Continue at 3:40 PM when your limit resets"]);
+      root!.unmount();
+    }
+  });
+
+  it("keeps the status on the newest failed turn alone, and offers no second continuation on the others", () => {
+    fixture.state = { ...fixture.state, routines: [waiting()] };
+    const older = failedRow(false);
+    expect(older.querySelector("[role=status]")).toBeNull();
+    expect(older.textContent).not.toContain("Continue at");
   });
 
   it("offers Retry as before once the reset has passed, or when the engine named no reset", () => {

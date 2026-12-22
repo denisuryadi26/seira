@@ -1,5 +1,5 @@
 import { isMentionBoundary, isMentionNameContinuation } from "../../shared/mention-boundary";
-import { roomDepartments, roomTagAt } from "../../shared/room-mentions";
+import { departmentTags, roomDepartments, roomTagAt } from "../../shared/room-mentions";
 import type { EveryoneTags, MentionPeer } from "./mentions";
 
 export interface MentionGroupChip {
@@ -23,16 +23,22 @@ export function resolveMentionGroupChips(
     !peer.hidden && !peer.person && peer.name.trim() && (!hasIds || peer.id !== undefined),
   );
   const botNames = activeBots.map((peer) => peer.name);
-  const departments = everyone === "room"
-    ? roomDepartments(activeBots).sort((a, b) => b.name.length - a.name.length)
-    : [];
+  const departments = everyone === "room" ? roomDepartments(activeBots) : [];
+  const wholeNames = everyone === "room"
+    ? [...botNames, ...departments.map(({ name }) => name)]
+    : botNames;
+  const deptByAt = new Map(
+    everyone === "room"
+      ? departmentTags(text, departments, botNames).map((hit) => [hit.at, hit.department])
+      : [],
+  );
   const chips: MentionGroupChip[] = [];
   const seen = new Set<string>();
 
   for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
     if (!isMentionBoundary(text, at)) continue;
     const rest = text.slice(at + 1);
-    const roomTagLen = everyone === "room" ? roomTagAt(rest, botNames) : undefined;
+    const roomTagLen = everyone === "room" ? roomTagAt(rest, wholeNames) : undefined;
     const everyoneLen = everyone === true && rest.slice(0, 8).toLowerCase() === "everyone" && !isMentionNameContinuation(rest.slice(8))
       ? 8
       : undefined;
@@ -52,10 +58,7 @@ export function resolveMentionGroupChips(
       at += wholeLen;
       continue;
     }
-    const department = departments.find((dept) =>
-      rest.slice(0, dept.name.length).toLowerCase() === dept.name.toLowerCase()
-      && !isMentionNameContinuation(rest.slice(dept.name.length)),
-    );
+    const department = deptByAt.get(at);
     if (department) {
       const key = department.name.toLowerCase();
       if (!seen.has(key)) {

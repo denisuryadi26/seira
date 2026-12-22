@@ -1,4 +1,4 @@
-import { BookmarkPlus, Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
+import { BookmarkPlus, Code, Copy, Eye, MessagesSquare, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { ui } from "@/lib/ui-anchor";
@@ -13,11 +13,16 @@ import { TODO_MENU_KEYS, todoMenuItems, type TodoMenuSource } from "@/components
 
 export type PinAction = { pinned: boolean; onToggle: () => void; hint?: string };
 
+export function copyItem(text: string): MessageMenuItem[] {
+  return text.trim() ? [{ key: "copy", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessage"), onSelect: () => { void copyText(text); } }] : [];
+}
+
 export function replyAndCopy(onReply: () => void, text: string): MessageMenuItem[] {
-  return [
-    { key: "reply", icon: <Reply {...ACTION_ICON} />, label: t("chat.reply"), onSelect: onReply },
-    ...(text.trim() ? [{ key: "copy", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessage"), onSelect: () => { void copyText(text); } }] : []),
-  ];
+  return [{ key: "reply", icon: <Reply {...ACTION_ICON} />, label: t("chat.reply"), onSelect: onReply }, ...copyItem(text)];
+}
+
+export function replyInThreadItem(onSelect: () => void): MessageMenuItem {
+  return { key: "reply-in-thread", icon: <MessagesSquare {...ACTION_ICON} />, label: t("room.thread.replyInThread"), onSelect };
 }
 
 export function roomPin(group: Group, message: Message, dispatch: ReturnType<typeof useStore>["dispatch"]): PinAction | undefined {

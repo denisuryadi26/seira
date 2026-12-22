@@ -123,7 +123,7 @@ const TASK_PATCH_FIELDS = [
 ] as const satisfies readonly (keyof TaskRecord)[];
 export type TaskPatch = Partial<Pick<TaskRecord, typeof TASK_PATCH_FIELDS[number]>>;
 
-export type GroupTaskPatch = Partial<Pick<GroupTaskRecord, "title" | "pinned">> & { turnTimeoutMinutes?: number | null; archivedAt?: number | null; activity?: "waiting-on-you" | null };
+export type GroupTaskPatch = Partial<Pick<GroupTaskRecord, "title" | "pinned">> & { turnTimeoutMinutes?: number | null; archivedAt?: number | null; snoozedUntil?: number | null; activity?: "waiting-on-you" | null };
 
 export const ACTIVITY_BUSY: ReadonlySet<BotActivity> = new Set(["working", "waiting-on-you", "no-signal"]);
 
@@ -994,7 +994,7 @@ export class Store {
       if (patch.title !== undefined) task.title = patch.title.trim().slice(0, 80) || UNTITLED_TASK;
       if (patch.pinned) task.pinned = true; else if (patch.pinned === false) delete task.pinned;
       if (patch.activity) task.activity = patch.activity; else if (patch.activity === null) delete task.activity;
-      for (const key of ["turnTimeoutMinutes", "archivedAt"] as const) if (patch[key] === null) delete task[key]; else if (patch[key] !== undefined) task[key] = patch[key];
+      for (const key of ["turnTimeoutMinutes", "archivedAt", "snoozedUntil"] as const) if (patch[key] === null) delete task[key]; else if (patch[key] !== undefined) task[key] = patch[key];
     });
     this.emit({ type: "group", groupId });
     return task;
@@ -1389,14 +1389,15 @@ export class Store {
 
   private switchNeedsAsk(botId: string, threadId: string, from: ModelSelection, to: ModelSelection): boolean {
     if (from.instanceId === to.instanceId) return false;
-    const thread = this.projectBotForTask(botId, threadId);
-    return Boolean(thread) && modelSwitchNeedsAsk(approvalModeFor(thread!), this.driverKindOf(from.instanceId), this.driverKindOf(to.instanceId));
+    const bot = this.own(botId);
+    const task = bot?.tasks?.find((candidate) => candidate.threadId === threadId);
+    return Boolean(bot && task) && modelSwitchNeedsAsk(approvalModeFor(this.projectTask(bot!, task!)), this.driverKindOf(from.instanceId), this.driverKindOf(to.instanceId));
   }
 
   private withDefaultModel(bot: BotRecord, next: ModelSelection): TaskRecord[] | undefined {
     return bot.tasks?.map((task) => ({
       ...task,
-      approvalMode: approvalModeFor(this.projectBotForTask(bot.id, task.threadId)!),
+      approvalMode: approvalModeFor(this.projectTask(bot, task)),
       autoApprove: task.autoApprove ?? bot.autoApprove,
       alwaysAllow: structuredClone(task.alwaysAllow ?? bot.alwaysAllow ?? []),
       ...(task.modelSelection === undefined && this.switchNeedsAsk(bot.id, task.threadId, bot.modelSelection, next) ? structuredClone(ASK_NOW) : {}),
@@ -1736,7 +1737,7 @@ export class Store {
       (bot.tasks ?? []).forEach((task, index) => {
         const taskPatch = tasks[index]!;
         // Read before anything changes: a thread that follows the bot's level has it here.
-        const before = this.projectBotForTask(bot.id, task.threadId)!;
+        const before = this.projectTask(bot, task);
         if (botAsk) {
           Object.assign(taskPatch, {
             approvalMode: before.approvalMode, autoApprove: before.autoApprove, alwaysAllow: structuredClone(before.alwaysAllow ?? []),
@@ -1995,11 +1996,15 @@ export class Store {
   projectBotForTask(botId: string, threadId: string): BotRecord | null {
     const bot = this.own(botId);
     const task = this.taskByThread(botId, threadId);
-    if (!bot || !task) return null;
+    return bot && task ? this.projectTask(bot, task) : null;
+  }
+
+  /** The bot as one of its threads has it. A thread in the Trash too: a change of the bot's model covers it, since it can come back. */
+  private projectTask(bot: BotRecord, task: TaskRecord): BotRecord {
     return {
       ...bot,
       threadId: task.threadId,
-      approvalGrant: bot.approvalGrant?.threadOnly && bot.approvalGrant.threadId !== threadId ? undefined : bot.approvalGrant,
+      approvalGrant: bot.approvalGrant?.threadOnly && bot.approvalGrant.threadId !== task.threadId ? undefined : bot.approvalGrant,
       modelSelection: structuredClone(task.modelSelection ?? bot.modelSelection),
       resumeCursors: structuredClone(task.resumeCursors),
       ...threadApproval(task, bot),

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, BellOff, CheckCheck, Clock, FolderInput, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, BellOff, CheckCheck, Clock, FolderInput, Mail, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -79,7 +79,9 @@ export function PanelThreadMenu({ row, at, ops, folders, folderId, onRename, onA
       }}>
       {item("rename", <Pencil size={16} aria-hidden="true" />, t("task.renameAria"), onRename)}
       {item("pin", row.pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />, t(row.pinned ? "sidebar.bot.unpin" : "sidebar.bot.pin"), () => ops.pin(row.threadId, row.title, !row.pinned))}
-      {row.unread && item("read", <CheckCheck size={16} aria-hidden="true" />, t("sidebar.bot.simple.markRead"), () => ops.markRead(row.threadId))}
+      {row.unread
+        ? item("read", <CheckCheck size={16} aria-hidden="true" />, t("sidebar.bot.simple.markRead"), () => ops.markRead(row.threadId))
+        : item("unread", <Mail size={16} aria-hidden="true" />, t("sidebar.bot.simple.markUnread"), () => ops.markUnread(row.threadId))}
       {ops.snooze && onSnooze && (snoozed
         ? item("unsnooze", <BellOff size={16} aria-hidden="true" />, t("task.stopSnoozing"), () => ops.snooze!(row.threadId, false))
         : item("snooze", <Clock size={16} aria-hidden="true" />, t("panel.action.snoozeTomorrow"), onSnooze, { disabled: running }))}
@@ -131,14 +133,14 @@ export function PanelRenameDialog({ title, onSave, onClose }: { title: string; o
         onSubmit={(event) => { event.preventDefault(); save(); }}
         onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}
         className="w-full max-w-[400px] rounded-2xl border border-hairline/50 bg-panel p-5 shadow-2xl">
-        <h2 id={heading} className="text-[15px] font-semibold text-ink">{t("task.renameAria")}</h2>
+        <h2 id={heading} className="text-[0.9375rem] font-semibold text-ink">{t("task.renameAria")}</h2>
         <input ref={input} value={draft} maxLength={80} dir="auto" aria-label={t("panel.rename.label")} aria-invalid={blank || undefined} aria-describedby={blank ? error : undefined}
           onChange={(event) => { setDraft(event.target.value); if (blank && event.target.value.trim()) setBlank(false); }}
-          className="mt-3 h-9 w-full rounded-lg border border-hairline/60 bg-inset px-2.5 text-[14px] text-ink outline-none focus-visible:outline-2 focus-visible:outline-focus aria-[invalid]:border-danger" />
-        {blank && <p id={error} role="alert" className="mt-1.5 text-[13px] text-danger">{t("panel.rename.empty")}</p>}
+          className="mt-3 h-9 w-full rounded-lg border border-hairline/60 bg-inset px-2.5 text-[0.875rem] text-ink outline-none focus-visible:outline-2 focus-visible:outline-focus aria-[invalid]:border-danger" />
+        {blank && <p id={error} role="alert" className="mt-1.5 text-[0.8125rem] text-danger">{t("panel.rename.empty")}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-8 rounded-lg px-3 text-[13px] text-ink-secondary hover:bg-raised hover:text-ink">{t("common.cancel")}</button>
-          <button type="submit" className="h-8 rounded-lg bg-accent px-3 text-[13px] font-medium text-white hover:brightness-110">{t("common.save")}</button>
+          <button type="button" onClick={onClose} className="h-8 rounded-lg px-3 text-[0.8125rem] text-ink-secondary hover:bg-raised hover:text-ink">{t("common.cancel")}</button>
+          <button type="submit" className="h-8 rounded-lg bg-accent px-3 text-[0.8125rem] font-medium text-white hover:brightness-110">{t("common.save")}</button>
         </div>
       </form>
     </div>,
