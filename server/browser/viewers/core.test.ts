@@ -10,7 +10,7 @@ import { FakeBackend, FakeChrome, type FakeDocument } from "../testing/fake-chro
 import { personUrl } from "../dispatch.ts";
 import { profileDir } from "../chrome/profile.ts";
 import { ACK_PACE_MS, SETTLE_MS, type ViewerOutput } from "./core.ts";
-import { fillPage, MIN_WINDOW_WIDTH, requestedSize, UNATTACHED_VIEWPORT, viewportFor } from "./viewport.ts";
+import { fillPage, MIN_WINDOW_WIDTH, requestedSize, UNATTACHED_VIEWPORT, viewportFor, withScrollbars } from "./viewport.ts";
 
 const folders: string[] = [];
 const services: BrowserService[] = [];
@@ -97,6 +97,25 @@ describe("the page fills the panel", () => {
     await until(() => chrome().viewport, same({ width: 1500, height: 950 }));
     expect(requestedSize(99, 500)).toBeNull();
     expect(requestedSize(100.4, 100)).toEqual({ width: 100, height: 100 });
+  });
+
+  it("has the page at the panel's size before a view that opens gets its first frame", async () => {
+    const { watch, chrome } = await setup();
+    chrome().delay = (method) => (method === "Browser.setWindowBounds" ? 60 : 0);
+    const { outputs } = await watch({ size: { width: 566, height: 790 } });
+    const frame = await until(() => outputs.find((output) => output.type === "frame"), (output) => output !== undefined);
+    expect(frame?.type === "frame" && [frame.metadata.deviceWidth, frame.metadata.deviceHeight]).toEqual([1280, 1787]);
+  });
+
+  it("counts a classic scrollbar in a still's size, at any zoom, and nothing else that makes a page smaller", () => {
+    const view = (clientWidth: number, clientHeight: number, scale = 1) => ({ pageX: 0, pageY: 40, clientWidth, clientHeight, scale });
+    const page = { width: 1280, height: 800, zoom: 1 };
+    expect(withScrollbars(view(1265, 800), page)).toEqual(view(1280, 800));
+    expect(withScrollbars(view(1263, 783), page)).toEqual(view(1280, 800));
+    expect(withScrollbars(view(610, 400), { width: 640, height: 400, zoom: 0.5 })).toEqual(view(640, 400));
+    expect(withScrollbars(view(1280, 757), page)).toEqual(view(1280, 757));
+    expect(withScrollbars(view(1265, 790, 1.01), page)).toEqual(view(1265, 790, 1.01));
+    expect(withScrollbars(view(1265, 800), null)).toEqual(view(1265, 800));
   });
 
   it("waits for the bot's running action before it resizes the page, and lets the viewer in at once", async () => {

@@ -5,6 +5,10 @@ export const UNATTACHED_VIEWPORT = { width: 1280, height: 800 } as const;
 export const VIEWPORT_LIMITS = { minWidth: 100, minHeight: 100, maxWidth: 3840, maxHeight: 2160 } as const;
 /** Chrome keeps a window at least this wide (measured on 153); a narrower page needs emulation. */
 export const MIN_WINDOW_WIDTH = 500;
+/** How long a view that opens waits for the page to take its size; a bot's running action can hold that up for longer. */
+export const OPENING_SIZE_MS = 300;
+/** The widest a classic scrollbar gets, in CSS pixels at 100% (15 on Linux, 17 on Windows). */
+const SCROLLBAR_LIMIT = 20;
 /** Chrome's own zoom range. */
 export const ZOOM_LIMITS = { min: 0.25, max: 5 } as const;
 
@@ -29,6 +33,16 @@ export function fillPage(panel: { width: number; height: number }): { width: num
 
 export const fitsScreen = (size: { width: number; height: number }, limit: { width: number; height: number } | null) =>
   !limit || (size.width <= limit.width && size.height <= limit.height);
+
+/** Page.getLayoutMetrics' cssVisualViewport. */
+export interface VisualViewport { pageX: number; pageY: number; clientWidth: number; clientHeight: number; scale?: number }
+
+/** `view` with the page's classic scrollbars, which Chrome's layout metrics leave out and its screencast frames show. */
+export function withScrollbars(view: VisualViewport, page: { width: number; height: number; zoom: number } | null): VisualViewport {
+  if (!page || (view.scale ?? 1) !== 1) return view;
+  const side = (client: number, full: number) => (full > client && (full - client) * page.zoom <= SCROLLBAR_LIMIT ? full : client);
+  return { ...view, clientWidth: side(view.clientWidth, page.width), clientHeight: side(view.clientHeight, page.height) };
+}
 
 /** A viewer's panel size, or null when it is out of range (a collapsed panel, say) and the page keeps its size. */
 export function requestedSize(width: unknown, height: unknown): { width: number; height: number } | null {

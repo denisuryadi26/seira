@@ -101,6 +101,16 @@ suite("viewers of the new browser on real Chrome", () => {
     await until(() => pageSize(target), same([1280, 800, 2]));
   }, hostTimeout(90_000));
 
+  it("shows a view that opens one picture size from its first frame on, stills included, on a page with a scrollbar", async () => {
+    const target = await opened();
+    const { viewer, frames } = await watch(target, { size: { width: 566, height: 790 }, maxWidth: 566, maxHeight: 790 });
+    await until(() => frames.some((frame) => frame.still), Boolean);
+    await viewer.input({ type: "resize", width: 566, height: 790 });
+    await viewer.pushStill();
+    expect(new Set(frames.map((frame) => `${frame.width}x${frame.height}`))).toEqual(new Set(["566x790"]));
+    await viewer.close();
+  }, hostTimeout(90_000));
+
   it("follows the viewer that asked last, and a preset narrower than any window is emulated", async () => {
     const target = await opened();
     const first = await watch(target, { size: { width: 1000, height: 700 } });

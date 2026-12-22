@@ -24,7 +24,7 @@ import type { HoldLimits } from "../hold.ts";
 import type { Tab } from "../tabs.ts";
 import { ACCEPT_OF, chooseOption, cursorAt, editableAt, selectAt, type SelectPopup } from "./popups.ts";
 import { ViewerHold } from "./hold.ts";
-import { fitsScreen, MIN_WINDOW_WIDTH, requestedSize, VIEWPORT_PRESETS, viewportFor, ZOOM_LIMITS, zoomedLayout, type ViewportSetting } from "./viewport.ts";
+import { fitsScreen, MIN_WINDOW_WIDTH, requestedSize, VIEWPORT_PRESETS, viewportFor, ZOOM_LIMITS, zoomedLayout, type ViewportSetting, withScrollbars, OPENING_SIZE_MS, type VisualViewport } from "./viewport.ts";
 
 /** Chromium keeps three frames unacknowledged, so acking 100 ms after arrival caps a viewer near 30 fps. */
 export const ACK_PACE_MS = { hi: 100, lo: 200 } as const;
@@ -346,8 +346,8 @@ export class Viewer {
     const session = this.#session;
     if (!tab || !session || session.detached || this.#hidden || this.closed) return;
     try {
-      const metrics = await session.send<{ cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number; scale?: number } }>("Page.getLayoutMetrics");
-      const view = metrics.cssVisualViewport;
+      const metrics = await session.send<{ cssVisualViewport: VisualViewport }>("Page.getLayoutMetrics");
+      const view = withScrollbars(metrics.cssVisualViewport, tab.page.emulated ?? this.#hub.shown);
       const ratio = (await tab.page.devicePixelRatio()) * (tab.page.emulated?.zoom ?? 1);
       const scale = Math.min(1, this.options.maxWidth / Math.max(1, view.clientWidth * ratio), this.options.maxHeight / Math.max(1, view.clientHeight * ratio));
       // A scaled capture on any session but the one that emulates a zoom resets the page's device scale factor (Chrome 155).
@@ -439,7 +439,7 @@ export class ViewerHub {
   #capturing = new Map<Tab, number>();
   #applied: string | null = null;
   /** The page size and zoom last applied, which viewers map their input with. */
-  #shown: { width: number; height: number; zoom: number } | null = null;
+  shown: { width: number; height: number; zoom: number } | null = null;
   #emulated = false;
   #applying: Promise<void> = Promise.resolve();
   readonly #hold: ViewerHold;
@@ -494,8 +494,8 @@ export class ViewerHub {
       this.#emulated = true;
     }
     // Chrome's first tab carries a bar the others lack, so a window held to its screen can give it a shorter page.
-    this.#shown = { ...(emulated || !fitted ? layout : fitted), zoom };
-    if (active) this.broadcast({ type: "viewport", ...this.#shown, setting: this.setting });
+    this.shown = { ...(emulated || !fitted ? layout : fitted), zoom };
+    if (active) this.broadcast({ type: "viewport", ...this.shown, setting: this.setting });
     this.broadcastStatus();
     for (const viewer of this.viewers) viewer.refreshSoon();
   }
@@ -503,7 +503,7 @@ export class ViewerHub {
   /** A zoom, or a page narrower than any window, is emulated tab by tab, so a tab that opens takes the one applied. */
   #emulateTabs(): Promise<void> {
     const emulate = async () => {
-      const shown = this.#shown;
+      const shown = this.shown;
       if (!this.#emulated || !shown) return;
       for (const tab of this.host.tabs()) await tab.page.emulateSize(shown, shown.zoom).catch(() => {});
       this.broadcast({ type: "viewport", ...shown, setting: this.setting });
@@ -539,9 +539,9 @@ export class ViewerHub {
       if (viewer.closed) return viewer;
       await this.#hold.carryOn(viewer);
       await viewer.hide(this.#hold.hides(viewer));
-      void this.#resizeForViewers().catch(() => undefined);
+      await Promise.race([this.#resizeForViewers().catch(() => undefined), sleep(OPENING_SIZE_MS)]);
       viewer.push(this.controlFor(viewer));
-      viewer.push({ type: "viewport", ...(this.#shown ?? { ...zoomedLayout(this.viewport(), this.zoom), zoom: this.zoom }), setting: this.setting });
+      viewer.push({ type: "viewport", ...(this.shown ?? { ...zoomedLayout(this.viewport(), this.zoom), zoom: this.zoom }), setting: this.setting });
       this.pushTabs(viewer);
       viewer.push(this.statusFor());
       await viewer.bind(this.host.active());
