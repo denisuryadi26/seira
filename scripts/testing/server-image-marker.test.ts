@@ -63,6 +63,17 @@ describe("the sandbox marker and the files it promises", () => {
     expect(composeText.replace(/^\s*#.*$/gm, "")).not.toMatch(/docker\.sock|privileged|network_mode|pid:|cap_add/);
   });
 
+  it("lets a container with no capability start bubblewrap's sandbox and Chrome's own", () => {
+    type Rule = { names: string[]; action: string; args?: unknown[]; includes?: { caps?: string[] } };
+    const profile = JSON.parse(readFileSync(join(ROOT, "connector", "profiles", "seccomp-seira-home.json"), "utf8")) as { defaultAction: string; syscalls: Rule[] };
+    const allowed = new Set(profile.syscalls
+      .filter((rule) => rule.action === "SCMP_ACT_ALLOW" && !rule.includes && !rule.args?.length)
+      .flatMap((rule) => rule.names));
+    expect(profile.defaultAction).toBe("SCMP_ACT_ERRNO");
+    for (const call of ["clone", "unshare", "mount", "umount2", "pivot_root", "sethostname", "chroot"]) expect(allowed, call).toContain(call);
+    for (const call of ["setns", "bpf", "init_module", "reboot"]) expect(allowed, call).not.toContain(call);
+  });
+
   it("installs bubblewrap and socat in the server target, which the box needs", () => {
     const server = stages().server;
     expect(server).toMatch(/apt-get install[^\n]*\bbubblewrap\b[^\n]*\bsocat\b/);

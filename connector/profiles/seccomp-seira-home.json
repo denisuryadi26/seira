@@ -805,11 +805,7 @@
 				"chroot"
 			],
 			"action": "SCMP_ACT_ALLOW",
-			"includes": {
-				"caps": [
-					"CAP_SYS_CHROOT"
-				]
-			}
+			"comment": "Chrome's own sandbox calls it inside its user namespace; the kernel still refuses it without CAP_SYS_CHROOT in the caller's namespace"
 		},
 		{
 			"names": [
