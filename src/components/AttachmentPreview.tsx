@@ -591,7 +591,7 @@ export function AttachmentPreviewDialog({
             </button>
           </div>
         </header>
-        <div ref={viewportRef} {...zoom.dragHandlers} onDoubleClick={(e) => { if (!failed) zoom.toggleActualSize(e.clientX, e.clientY); }}
+        <div ref={viewportRef} {...zoom.dragHandlers} onDoubleClick={(e) => { if (!failed && !(e.target instanceof Element && e.target.closest("button"))) zoom.toggleActualSize(e.clientX, e.clientY); }}
           className={cn("relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 sm:p-8 select-none", zoom.zoomed && (zoom.dragging ? "cursor-grabbing touch-none" : "cursor-grab touch-none"))}>
           {!loaded && !failed && (
             <div className="absolute inset-4 flex animate-pulse items-center justify-center rounded-xl bg-white/[0.055] sm:inset-8" role="status">

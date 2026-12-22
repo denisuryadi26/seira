@@ -50,10 +50,10 @@ export function useImageViewerZoom(
   const measure = useCallback(() => {
     const viewport = elementSize(viewportRef.current);
     const img = imageRef.current;
-    const rect = img ? elementSize(img) : viewport;
-    // When scaled by CSS transform, getBoundingClientRect() already includes scale.
-    const currentScale = viewRef.current.scale || 1;
-    const image = { width: rect.width / currentScale, height: rect.height / currentScale };
+    // offsetWidth/offsetHeight ignore CSS transform scale, even during transitions.
+    const image = img && (img.offsetWidth > 0 || img.offsetHeight > 0)
+      ? { width: img.offsetWidth, height: img.offsetHeight }
+      : img ? elementSize(img) : viewport;
     return { viewport, image };
   }, [imageRef, viewportRef]);
 
@@ -169,7 +169,13 @@ export function useImageViewerZoom(
   }, [markGesturing, measure, viewportRef]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch" || event.button !== 0 || viewRef.current.scale <= IMAGE_ZOOM_MIN + 0.01) return;
+    if (event.target instanceof Element && event.target.closest("button")) return;
+    if (event.button !== 0 || pinchRef.current || viewRef.current.scale <= IMAGE_ZOOM_MIN + 0.01) return;
+    if (event.pointerType === "touch" && dragRef.current && dragRef.current.pointerId !== event.pointerId) {
+      dragRef.current = null;
+      setDragging(false);
+      return;
+    }
     event.preventDefault();
     dragRef.current = {
       pointerId: event.pointerId,
@@ -184,7 +190,7 @@ export function useImageViewerZoom(
 
   const onPointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag || pinchRef.current || drag.pointerId !== event.pointerId) return;
     const { image, viewport } = measure();
     const pan = clampPan(
       drag.originX + (event.clientX - drag.startX),
