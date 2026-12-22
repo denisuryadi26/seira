@@ -284,8 +284,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
       if (archiving && body.archivedAt !== null && !(typeof body.archivedAt === "number" && Number.isFinite(body.archivedAt) && body.archivedAt >= 0)) {
         return json(res, 400, { error: "archivedAt must be a timestamp, or null to unarchive" });
       }
-      if (snoozing && body.snoozedUntil !== null && !(typeof body.snoozedUntil === "number" && Number.isFinite(body.snoozedUntil) && body.snoozedUntil >= 0)) {
-        return json(res, 400, { error: "snoozedUntil must be a timestamp, 0 to snooze until activity, or null to wake now" });
+      if (snoozing && body.snoozedUntil !== null && !(typeof body.snoozedUntil === "number" && Number.isFinite(body.snoozedUntil) && body.snoozedUntil > 0)) {
+        return json(res, 400, { error: "snoozedUntil must be a positive timestamp, or null to wake now" });
       }
       const parsedLimit = limiting ? parseConversationTurnTimeout(body.turnTimeoutMinutes) : null;
       if (parsedLimit && !parsedLimit.ok) return json(res, 400, { error: parsedLimit.error });
