@@ -54,13 +54,13 @@ export function ToolActivity({ tool, place = null, live = false, source }: { too
           role="button"
           aria-expanded={expanded}
           aria-label={t("toolDetail.label", { name: label, status })}
-          className="flex h-8 cursor-pointer list-none items-center gap-2.5 rounded-md pe-2 transition-colors duration-[120ms] hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none [&::-webkit-details-marker]:hidden"
+          className={cn("flex cursor-pointer list-none items-center gap-2.5 rounded-md pe-2 transition-colors duration-[120ms] hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none [&::-webkit-details-marker]:hidden", problem ? "min-h-8 py-1.5" : "h-8")}
         >
           <span data-step-icon className={cn("relative z-[1] flex size-5 shrink-0 items-center justify-center rounded-full bg-app", failed ? "text-danger" : "text-ink-tertiary")} aria-hidden="true">
             {tool.ok === undefined ? (live ? <WorkingDots size={3.5} /> : <Circle size={12} />) : failed ? <X size={13} /> : <Check size={13} className="text-success" />}
           </span>
           {place && <PlaceIcon place={place} size={13} className="shrink-0 opacity-70" role="img" aria-label={t(placeLabelKey(place))} data-testid="tool-place" />}
-          <span className={cn("min-w-0 truncate font-mono text-[13px] font-medium leading-5", shownSummary ? "max-w-[55%] shrink-0" : "flex-1", failed ? "text-danger" : "text-ink")}>{label}</span>
+          <span className={cn("min-w-0", problem ? "break-words" : "truncate font-mono", "text-[13px] font-medium leading-5", shownSummary ? "max-w-[55%] shrink-0" : "flex-1", failed ? "text-danger" : "text-ink")}>{label}</span>
           {shownSummary && <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink-tertiary" title={summary}>{summary}</span>}
           {running && <span className="shrink-0 text-[12px] font-medium text-accent">{t("toolDetail.running")}</span>}
           {failed && <span className="shrink-0 text-[12px] font-medium text-danger">{t("toolDetail.failed")}</span>}

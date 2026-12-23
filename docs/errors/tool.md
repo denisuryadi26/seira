@@ -72,6 +72,40 @@ You see: this bot's AI can't use this computer — pick another AI for this bot,
 
 Language key: `serverError.computer.aiUnsupported`
 
+### SEI-TOOL-207
+
+You see: The MCP server needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it.
+
+Failure: `mcp.sign-in`
+
+### SEI-TOOL-208
+
+You see: The MCP server refused its sign-in or key. Open Apps → MCP servers to sign in again or update its key.
+
+Failure: `mcp.refused`
+
+### SEI-TOOL-209
+
+You see: The MCP server wasn't found at its address. Check the address in Apps → MCP servers.
+
+Failure: `mcp.not-found`
+
+## 3xx: Outside service
+
+Wait or check the service: a provider, download site or network did not answer as expected.
+
+### SEI-TOOL-301
+
+You see: The MCP server didn't answer in time. Try again in a moment, and if it keeps happening, test it in Apps → MCP servers.
+
+Failure: `mcp.timeout`
+
+### SEI-TOOL-302
+
+You see: Seira couldn't connect to the MCP server. Test it in Apps → MCP servers to see why.
+
+Failure: `mcp.cant-connect`
+
 ## 4xx: Host
 
 The admin, on the machine: disk, folders, memory, permissions or a program on the host.

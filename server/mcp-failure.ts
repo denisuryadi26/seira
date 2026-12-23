@@ -3,6 +3,7 @@
 // tool's answer rather than the server failing: mcpFailureKind has no kind for it. When the step shows the tool itself
 // answered, the line says so, so a person can tell it from a connection failure. A failure the engine or Seira made before
 // the tool ran (no such tool, a refused permission, a blocking hook) gets no such line: the tool never answered.
+import { ERROR_CODE_BY_FAILURE, type ErrorCode } from "../shared/error-codes.ts";
 import { serverLine, type ServerLineKey } from "./server-lines.ts";
 
 export type McpFailureKind = "sign-in" | "refused" | "not-found" | "timeout" | "cant-connect";
@@ -14,6 +15,8 @@ const KIND_LINE: Readonly<Record<McpFailureKind, ServerLineKey>> = {
   timeout: "server.mcp.problem.timeout",
   "cant-connect": "server.mcp.problem.cantConnect",
 };
+
+export const mcpFailureCode = (kind: McpFailureKind): ErrorCode => ERROR_CODE_BY_FAILURE[`mcp.${kind}`].code;
 
 const NAMED = String.raw`(?:The )?MCP server "[^"]+"`;
 const FAILURES: ReadonlyArray<readonly [RegExp, McpFailureKind]> = [
@@ -101,14 +104,14 @@ function bareToolName(tool: string, server: string): string {
 export type McpLaunchPlace = { boxed: boolean };
 
 /** The `problem` line for a finished step: only a failed step on a configured MCP server has one. A recognised failure of
- * the server gets its reason. Another failure gets the tool's-own-error line only when the step shows that the tool answered
+ * the server gets its reason, and its SEI- code at the end. Another failure gets the tool's-own-error line only when the step shows that the tool answered
  * and its name is spelled in a way that no built-in tool shares; the line also says where the server ran. */
 export function mcpToolProblem(tool: string, ok: boolean | undefined, output: string | undefined, servers: readonly string[], language?: string, place?: McpLaunchPlace): { problem?: string } {
   if (ok !== false || !output) return {};
   const server = mcpServerOfTool(tool, servers);
   if (!server) return {};
   const kind = mcpFailureKind(output);
-  if (kind) return { problem: serverLine(language, KIND_LINE[kind], { name: server }) };
+  if (kind) return { problem: `${serverLine(language, KIND_LINE[kind], { name: server })} (${mcpFailureCode(kind)})` };
   const own = mcpServerOfTool(tool, servers, true);
   if (!own || !toolAnswered(output)) return {};
   return { problem: serverLine(language, place?.boxed ? "server.mcp.problem.toolErrorBox" : "server.mcp.problem.toolError", { name: own, tool: bareToolName(tool, own) }) };

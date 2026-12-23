@@ -7,7 +7,8 @@ When the Seira server refuses or fails a request, its reply carries a code such 
 search for it, quote it in a bug report, or look it up here. `seira explain SEI-AUTH-111` prints the same
 explanation without a server. `seira doctor --host` and `seira doctor --data` print the code of each check that fails
 or warns. When a chat's turn fails because of its engine or AI provider, the failed turn shows a code such as
-`SEI-ENG-305` after its sentence.
+`SEI-ENG-305` after its sentence. When a step fails because its MCP server does, the step's line ends with a code such as
+`SEI-TOOL-302`.
 
 ## Reading a code
 
@@ -31,7 +32,7 @@ or warns. When a chat's turn fails because of its engine or AI provider, the fai
 | [ENG](eng.md) | Engines and AI providers: models, accounts, keys and limits | 39 |
 | [BOT](bot.md) | Bots, departments, bot defaults, presets and setup | 45 |
 | [CHAT](chat.md) | Chats, rooms, turns, questions, approvals, routines and the inbox | 36 |
-| [TOOL](tool.md) | MCP servers, connectors, the browser and computer use | 11 |
+| [TOOL](tool.md) | MCP servers, connectors, the browser and computer use | 16 |
 | [FILE](file.md) | Files, attachments, pages, backups and the data folder | 18 |
 | [SEC](sec.md) | Secrets, credentials and mailboxes | 25 |
 | [TEAM](team.md) | People, teams, sharing and who bots report to | 24 |
@@ -69,4 +70,5 @@ given to another key: when a key is removed, move its code to `RETIRED_ERROR_COD
 rules.
 
 An engine or provider failure that ends a turn has no `serverError.*` key. Its code is in `ERROR_CODE_BY_FAILURE`,
-keyed by `engine.<kind>` or `provider.<code>`, and the chat shows it after the failed turn's sentence.
+keyed by `engine.<kind>` or `provider.<code>`, and the chat shows it after the failed turn's sentence. A failure of an
+MCP server is there too, keyed by `mcp.<kind>`. A tool's own error has no code, because the server answered.

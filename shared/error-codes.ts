@@ -307,9 +307,10 @@ export const ERROR_CODE_BY_CHECK = {
 
 export type DoctorCheckKey = keyof typeof ERROR_CODE_BY_CHECK;
 
-/** Engine and provider failures that end a turn: the chat's failed-turn row shows the code after its sentence. Keyed by
- * `engine.<EngineFailureKind>` (server/drivers/engine-errors.ts) and `provider.<ProviderErrorCode>` (server/contracts.ts),
- * with the English that docs/errors and `seira explain` print. The same rules hold as for `ERROR_CODE_BY_KEY`. */
+/** Failures with no `serverError.*` key. Engine and provider failures end a turn, and the failed-turn row shows the code
+ * after its sentence; an MCP failure is one failed step, and its line ends with the code. Keyed by
+ * `engine.<EngineFailureKind>` (server/drivers/engine-errors.ts), `provider.<ProviderErrorCode>` (server/contracts.ts) and
+ * `mcp.<McpFailureKind>` (server/mcp-failure.ts), with the English that docs/errors and `seira explain` print. The same rules hold as for `ERROR_CODE_BY_KEY`. */
 export const ERROR_CODE_BY_FAILURE = {
   "engine.credits": { code: "SEI-ENG-208", text: "The AI provider's account is out of credits. Add credits with the provider, then run it again." },
   "engine.usage_limit": { code: "SEI-ENG-303", text: "This AI account has reached its usage limit. Wait for it to reset, or switch this bot to another AI." },
@@ -328,7 +329,12 @@ export const ERROR_CODE_BY_FAILURE = {
   "provider.quota_or_region_restriction": { code: "SEI-ENG-216", text: "The engine's account reached a quota, or the provider does not serve this region. Check the account's plan and limits with the provider." },
   "provider.upstream_outage": { code: "SEI-ENG-308", text: "The AI provider behind the engine is not answering. Wait, check its status page, and try again." },
   "provider.model_catalog_outage": { code: "SEI-ENG-309", text: "The engine could not load its list of models from the provider. Wait, then try again." },
-} as const satisfies Record<`${"engine" | "provider"}.${string}`, { code: ErrorCode; text: string }>;
+  "mcp.sign-in": { code: "SEI-TOOL-207", text: "The MCP server needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it." },
+  "mcp.refused": { code: "SEI-TOOL-208", text: "The MCP server refused its sign-in or key. Open Apps → MCP servers to sign in again or update its key." },
+  "mcp.not-found": { code: "SEI-TOOL-209", text: "The MCP server wasn't found at its address. Check the address in Apps → MCP servers." },
+  "mcp.timeout": { code: "SEI-TOOL-301", text: "The MCP server didn't answer in time. Try again in a moment, and if it keeps happening, test it in Apps → MCP servers." },
+  "mcp.cant-connect": { code: "SEI-TOOL-302", text: "Seira couldn't connect to the MCP server. Test it in Apps → MCP servers to see why." },
+} as const satisfies Record<`${"engine" | "provider" | "mcp"}.${string}`, { code: ErrorCode; text: string }>;
 
 export type ErrorFailureKey = keyof typeof ERROR_CODE_BY_FAILURE;
 

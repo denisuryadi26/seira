@@ -117,6 +117,15 @@ describe("ActivityRun", () => {
     expect(html).toMatch(/font-mono text-\[13px\] font-medium[^>]*>Bash<\/span>/);
   });
 
+  it("shows a failed MCP step's line whole on a timeline row, so that its code at the end is readable", () => {
+    mode.advanced = true;
+    const problem = "mail needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it. (SEI-TOOL-207)";
+    const html = renderToStaticMarkup(createElement(ActivityRun, { messages: steps, children: createElement(ToolActivity, { tool: { name: "mcp__mail__search", ok: false, problem } }) }));
+    const row = html.match(/<span class="([^"]*)">[^<]*\(SEI-TOOL-207\)<\/span>/);
+    expect(row?.[1]).toContain("break-words");
+    expect(row?.[1]).not.toContain("truncate");
+  });
+
   it("shows Running on a live step row", () => {
     mode.advanced = true;
     const html = renderToStaticMarkup(createElement(ActivityRun, { messages: steps, status: "working", children: createElement(ToolActivity, { tool: { name: "Bash" }, live: true }) }));

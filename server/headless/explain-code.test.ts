@@ -44,6 +44,12 @@ describe("seira explain", () => {
     expect(JSON.parse(out.join(""))).toMatchObject({ code: "SEI-ENG-305", area: "ENG", className: "Outside service", failure: "engine.overloaded" });
   });
 
+  it("explains an MCP server failure's code", async () => {
+    const { out, io } = capture();
+    expect(await runHeadless(["explain", "SEI-TOOL-302", "--json"], { io, env: {} })).toBe(EXIT.done);
+    expect(JSON.parse(out.join(""))).toMatchObject({ code: "SEI-TOOL-302", area: "TOOL", className: "Outside service", failure: "mcp.cant-connect" });
+  });
+
   it("refuses a code Seira never had, and a missing one, as usage errors", async () => {
     for (const argv of [["explain", "SEI-AUTH-199"], ["explain", "SEI-NOPE-101"], ["explain", "hello"], ["explain"]]) {
       const { io } = capture();

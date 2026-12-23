@@ -6,7 +6,7 @@ interface DocEntry {
   key?: string;
   /** The doctor check that reports it, as `seira doctor --host` or `--data` names it. */
   check?: { command: string; id: string };
-  /** An engine or provider failure (`engine.credits`), for a code with no `serverError.*` key. */
+  /** An engine, provider or MCP failure (`engine.credits`), for a code with no `serverError.*` key. */
   failure?: string;
   text: string;
   retired?: true;
@@ -71,7 +71,8 @@ function indexPage(byArea: Map<ErrorArea, DocEntry[]>): string {
     "search for it, quote it in a bug report, or look it up here. `seira explain SEI-AUTH-111` prints the same",
     "explanation without a server. `seira doctor --host` and `seira doctor --data` print the code of each check that fails",
     "or warns. When a chat's turn fails because of its engine or AI provider, the failed turn shows a code such as",
-    "`SEI-ENG-305` after its sentence.",
+    "`SEI-ENG-305` after its sentence. When a step fails because its MCP server does, the step's line ends with a code such as",
+    "`SEI-TOOL-302`.",
     "",
     "## Reading a code",
     "",
@@ -120,7 +121,8 @@ function indexPage(byArea: Map<ErrorArea, DocEntry[]>): string {
     "rules.",
     "",
     "An engine or provider failure that ends a turn has no `serverError.*` key. Its code is in `ERROR_CODE_BY_FAILURE`,",
-    "keyed by `engine.<kind>` or `provider.<code>`, and the chat shows it after the failed turn's sentence.",
+    "keyed by `engine.<kind>` or `provider.<code>`, and the chat shows it after the failed turn's sentence. A failure of an",
+    "MCP server is there too, keyed by `mcp.<kind>`. A tool's own error has no code, because the server answered.",
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -144,6 +146,7 @@ export function errorCodesSitePage(): string {
     "The code stays the same in every language and in every release, so you can search for it here or quote it in a bug report.",
     "In a terminal, `seira explain SEI-AUTH-111` prints the same explanation, with no server running.",
     "When a turn fails because of its engine or AI provider, the chat shows a code such as `SEI-ENG-305` after the sentence.",
+    "When a step fails because its MCP server does, the step's line ends with a code such as `SEI-TOOL-302`.",
     "",
     "`SEI-<AREA>-<NNN>`: `AREA` is the part of Seira that refused, and the first digit of `NNN` says who can fix it.",
     "",

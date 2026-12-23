@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { mcpFailureKind, mcpServerOfTool, mcpToolProblem } from "./mcp-failure.ts";
+import { ERROR_CODE_BY_FAILURE, errorCodeParts } from "../shared/error-codes.ts";
+import { MCP_FAILURE_CLASS } from "./connection-outcome.ts";
+import { mcpFailureCode, mcpFailureKind, mcpServerOfTool, mcpToolProblem, type McpFailureKind } from "./mcp-failure.ts";
 
 describe("why an MCP step failed", () => {
   it.each([
@@ -62,9 +64,9 @@ describe("the line a person reads", () => {
   const servers = ["mail"];
   it("names the server, the reason and what to do", () => {
     expect(mcpToolProblem("mcp__mail__search", false, 'The MCP server "mail" needs a sign-in before its tools work.', servers))
-      .toEqual({ problem: "mail needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it." });
+      .toEqual({ problem: "mail needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it. (SEI-TOOL-207)" });
     expect(mcpToolProblem("mcp__mail__search", false, "TypeError dialing http://127.0.0.1:18080/b/REDACTED/mcp-mail (ECONNREFUSED)", servers))
-      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why." });
+      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why. (SEI-TOOL-302)" });
   });
 
   it("says a tool's own error is not a connection problem, and where the server ran", () => {
@@ -89,7 +91,7 @@ describe("the line a person reads", () => {
     expect(mcpToolProblem("mail_search", false, "Thread not found", servers)).toEqual({});
     // A recognised failure keeps its line in that spelling.
     expect(mcpToolProblem("mail_search", false, "Connection closed", servers))
-      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why." });
+      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why. (SEI-TOOL-302)" });
   });
 
   it.each([
@@ -108,7 +110,7 @@ describe("the line a person reads", () => {
 
   it("keeps the reason of a recognised failure when the server ran in a box", () => {
     expect(mcpToolProblem("mcp__mail__search", false, "Connection closed", servers, undefined, { boxed: true }))
-      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why." });
+      .toEqual({ problem: "Couldn't connect to mail. Test it in Apps → MCP servers to see why. (SEI-TOOL-302)" });
   });
 
   it.each([
@@ -118,5 +120,33 @@ describe("the line a person reads", () => {
     ["a tool of no configured server and its own error", "Bash", false, "Thread not found"],
   ])("has none for %s", (_label, tool, ok, output) => {
     expect(mcpToolProblem(tool, ok, output, servers)).toEqual({});
+  });
+});
+
+describe("the code at the end of the line", () => {
+  const OUTPUT: Record<McpFailureKind, string> = {
+    "sign-in": "HTTP 401 dialing https://mail.example.test/mcp",
+    refused: "HTTP 403 dialing https://mail.example.test/mcp",
+    "not-found": "HTTP 404 dialing https://mail.example.test/mcp",
+    timeout: "MCP request timed out",
+    "cant-connect": "Connection closed",
+  };
+  const kinds = Object.keys(MCP_FAILURE_CLASS) as McpFailureKind[];
+
+  it("gives every kind its own TOOL code, in the class of who can fix it", () => {
+    const codes = kinds.map(mcpFailureCode);
+    expect(new Set(codes).size).toBe(kinds.length);
+    expect(codes.length).toBe(Object.keys(ERROR_CODE_BY_FAILURE).filter((key) => key.startsWith("mcp.")).length);
+    for (const kind of kinds) expect(errorCodeParts(mcpFailureCode(kind)), kind).toEqual({ area: "TOOL", class: kind === "timeout" || kind === "cant-connect" ? 3 : 2 });
+  });
+
+  it.each(kinds)("ends the line for %s, in every language", (kind) => {
+    for (const language of [undefined, "pt-br", "de"]) {
+      expect(mcpToolProblem("mcp__mail__search", false, OUTPUT[kind], ["mail"], language).problem?.endsWith(` (${mcpFailureCode(kind)})`), language).toBe(true);
+    }
+  });
+
+  it("is not on a tool's own error", () => {
+    for (const boxed of [false, true]) expect(mcpToolProblem("mcp__mail__search", false, "Thread not found", ["mail"], undefined, { boxed }).problem).not.toContain("SEI-");
   });
 });

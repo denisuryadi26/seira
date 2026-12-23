@@ -9,6 +9,7 @@ When the Seira server refuses or fails a request, its reply carries a code such 
 The code stays the same in every language and in every release, so you can search for it here or quote it in a bug report.
 In a terminal, `seira explain SEI-AUTH-111` prints the same explanation, with no server running.
 When a turn fails because of its engine or AI provider, the chat shows a code such as `SEI-ENG-305` after the sentence.
+When a step fails because its MCP server does, the step's line ends with a code such as `SEI-TOOL-302`.
 
 `SEI-<AREA>-<NNN>`: `AREA` is the part of Seira that refused, and the first digit of `NNN` says who can fix it.
 
@@ -796,6 +797,26 @@ Setup. You see: bots can't use this computer on this system — choose another p
 ### SEI-TOOL-206
 
 Setup. You see: this bot's AI can't use this computer — pick another AI for this bot, or choose another place for it to work
+
+### SEI-TOOL-207
+
+Setup. You see: The MCP server needs you to sign in before its tools work. Open Apps → MCP servers and sign in to it.
+
+### SEI-TOOL-208
+
+Setup. You see: The MCP server refused its sign-in or key. Open Apps → MCP servers to sign in again or update its key.
+
+### SEI-TOOL-209
+
+Setup. You see: The MCP server wasn't found at its address. Check the address in Apps → MCP servers.
+
+### SEI-TOOL-301
+
+Outside service. You see: The MCP server didn't answer in time. Try again in a moment, and if it keeps happening, test it in Apps → MCP servers.
+
+### SEI-TOOL-302
+
+Outside service. You see: Seira couldn't connect to the MCP server. Test it in Apps → MCP servers to see why.
 
 ### SEI-TOOL-401
 
