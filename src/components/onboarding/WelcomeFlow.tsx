@@ -9,6 +9,7 @@ import { useDesktopCapabilities, WindowDragStrip } from "@/components/DesktopCap
 import { WindowCaptionButtons } from "@/components/WindowCaptionButtons";
 import { ChiefIntro } from "./ChiefIntro";
 import { MeetScreen } from "./MeetScreen";
+import { trapTab } from "./trap-tab";
 import { localDesktopPage } from "./WelcomeGate";
 
 const LEAVE_MS = 100;
@@ -30,24 +31,6 @@ async function nameFromComputer(config: Config, done: (config: NonNullable<Confi
   }
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** Tab and Shift+Tab stay inside `root`, the way a modal dialog keeps them. */
-function trapTab(event: ReactKeyboardEvent<HTMLElement>, root: HTMLElement | null): void {
-  if (event.key !== "Tab" || !root) return;
-  const focusable = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
-  if (!focusable.length) return;
-  const first = focusable[0]!;
-  const last = focusable[focusable.length - 1]!;
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 /** The first run: two screens, then the chat. Meeting the app (with an AI to connect when none works), then the Chief of
  * Staff over the app itself. Its end is the chat with the bot chosen there (`onDone`). */
 export function WelcomeFlow({
@@ -56,12 +39,15 @@ export function WelcomeFlow({
   initialBeat,
   embedded = false,
   hosted = false,
+  onServerOnly,
 }: {
   onDone: (botId: string | null) => void;
   replay?: boolean;
   initialBeat?: BeatId;
   embedded?: boolean;
   hosted?: boolean;
+  /** Offers to use this desktop app only for a server of the person's own. */
+  onServerOnly?: () => void;
 }) {
   const { state, dispatch } = useStore();
   const { capabilities } = useDesktopCapabilities();
@@ -175,7 +161,7 @@ export function WelcomeFlow({
       {chief ? (
         <ChiefIntro replay={replay} onLeave={fadeScrim} onDone={(botId) => void finish("completed", botId)} />
       ) : (
-        <MeetScreen hosted={hosted} initialBot={replay ? undefined : seira} onNext={next} />
+        <MeetScreen hosted={hosted} initialBot={replay ? undefined : seira} onNext={next} onServerOnly={onServerOnly} />
       )}
       {!embedded && (
         <div className="fixed left-[var(--rail-beside,0px)] right-0 top-0 h-0">

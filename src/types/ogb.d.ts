@@ -442,6 +442,9 @@ const __APP_VERSION__: string;
         state(): Promise<import("../../electron/desktop-prefs.mjs").RemoteOnlyState>;
         /** Rejects when turning on with no server saved by hand. Only This computer's pages and My Cloud's page have it. */
         set(on: boolean): Promise<import("../../electron/desktop-prefs.mjs").RemoteOnlyState>;
+        /** Turns the mode on before a server is saved; it hides This computer once one is. Only This computer's pages have
+         * it. Absent on an older app. */
+        connectFirst?(): Promise<import("../../electron/desktop-prefs.mjs").RemoteOnlyState>;
       };
       /** The window's text size, this desktop's choice (Settings → Appearance). Absent on an older app. */
       textSize?: {

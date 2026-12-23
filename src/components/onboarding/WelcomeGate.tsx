@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import type { RemoteOnlyState } from "../../../electron/desktop-prefs.mjs";
 import { emailGateDone } from "@/lib/analytics";
 import { clearWelcomeDraft } from "@/lib/welcome-draft";
 import { hostedMember, LOCAL_VIEWER, welcomeDue, welcomeViewer, type WelcomeViewer } from "@/lib/onboarding";
 import { api, useStore } from "@/state/store";
 import { SharedWorkspaceHint, useSharedHintOn } from "./SharedWorkspaceHint";
+import { ServerOnlyScreen } from "./ServerOnlyScreen";
 import { WelcomeFlow } from "./WelcomeFlow";
 
 /**
@@ -34,11 +36,30 @@ export function useWelcomeViewer(): WelcomeViewer | null {
   return viewer;
 }
 
+/** Remote-only mode on this computer's own page: undefined until main answers, null where the app has no such choice. */
+function useServerOnly() {
+  const found = localDesktopPage() && window.ogb?.remoteClient?.active !== true ? window.ogb?.remoteOnly : undefined;
+  const bridge = typeof found?.connectFirst === "function" ? found : null;
+  const [mode, setMode] = useState<RemoteOnlyState | null | undefined>(bridge ? undefined : null);
+  useEffect(() => {
+    if (!bridge) return;
+    let alive = true;
+    void bridge.state().then((next) => { if (alive) setMode(next); }).catch(() => { if (alive) setMode(null); });
+    return () => { alive = false; };
+  }, [bridge]);
+  return {
+    mode,
+    choose: bridge ? () => void bridge.connectFirst!().then(setMode).catch(() => {}) : undefined,
+    useComputer: () => void bridge?.set(false).then(setMode).catch(() => {}),
+  };
+}
+
 export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
   const { state, dispatch } = useStore();
   const [dismissed, setDismissed] = useState(false);
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const sharedHint = useSharedHintOn(viewer);
+  const serverOnly = useServerOnly();
   // A welcome finished elsewhere (another window, an older version's record) leaves no draft behind to resume later.
   const finished = Boolean(viewer && state.config) && !welcomeDue(state.config, {
     remoteClient, legacyDone: emailGateDone(), hosted: viewer?.hosted, canSave: viewer?.canSave, cloudHome: viewer?.cloudHome,
@@ -46,7 +67,8 @@ export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
   useEffect(() => {
     if (finished) clearWelcomeDraft();
   }, [finished]);
-  if (!viewer) return null;
+  if (!viewer || serverOnly.mode === undefined) return null;
+  if (serverOnly.mode?.on && !serverOnly.mode.available) return <ServerOnlyScreen onUseComputer={serverOnly.useComputer} />;
   if (hostedMember(viewer)) {
     return sharedHint ? (
       <SharedWorkspaceHint
@@ -75,6 +97,7 @@ export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
     <WelcomeFlow
       replay={replay}
       hosted={viewer.hosted}
+      onServerOnly={replay || viewer.hosted ? undefined : serverOnly.choose}
       onDone={(botId) => {
         setDismissed(true);
         dispatch({ type: "toggleWelcome", open: false });

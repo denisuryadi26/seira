@@ -97,6 +97,12 @@ With **Use this app only for my servers** on (**Settings → Updates & help**), 
 
 Ctrl+K lists only the bots and chats of the place on screen, with the switch on or off.
 
+**First launch**, with a new data folder:
+
+- The welcome screen offers **Use this app only to connect to my server**. It opens the connect screen.
+- **Use This computer instead** goes back to the welcome screen. Quit on the connect screen and open the app: the connect screen shows again.
+- Connect to a server. The window moves to it, and the next launch starts no server on this computer.
+
 ## Optional computer sharing
 
 **Computer sharing is disabled by default.** The exception is a Mac lending

@@ -288,6 +288,13 @@ export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page,
       try { remoteOnly.changed(store().remoteOnly()); } catch {}
       return remoteOnlyState();
     }));
+    // The first run's choice: the mode may go on before a server is saved, because the page then asks for one and offers
+    // the way back. The mode hides nothing until that server is saved.
+    ipcMain.handle("remote-only:connect-first", from("remote-only:connect-first", ["local"], () => {
+      store().setRemoteOnly(true);
+      try { remoteOnly.changed(true); } catch {}
+      return remoteOnlyState();
+    }));
   }
   if (textSize) {
     ipcMain.handle("text-size:get", from("text-size:get", ANY, () => textSize.current()));

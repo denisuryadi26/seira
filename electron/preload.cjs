@@ -299,6 +299,7 @@ const bridge = {
     state: () => ipcRenderer.invoke("remote-only:state"),
     set: (on) => isLocalPage || navigator.userActivation?.isActive === true
       ? ipcRenderer.invoke("remote-only:set", on === true) : Promise.reject(new Error("Choose to use this app only for your servers.")),
+    ...(isLocalPage ? { connectFirst: () => ipcRenderer.invoke("remote-only:connect-first") } : {}),
   },
   // The text size of the window, this desktop's choice for every page of it; main moves it too, from the View menu and
   // its shortcuts. A server's page changes it only from the person's click.

@@ -85,6 +85,22 @@ test("with the mode off, or on with no server saved by hand, the launch starts t
   }
 });
 
+test("the mode chosen before a server is saved applies once one is, and the next launch opens only that server", async () => {
+  const w = launch({ on: true, environments: [], activeId: "local" });
+  await w.boot();
+  w.remoteOnly.changed(true);
+  await settle();
+  assert.equal(w.forks.length, 1, "this computer's server draws the connect screen");
+  assert.equal(w.remoteOnly.applies(), false);
+  assert.deepEqual(w.switched, []);
+  w.state = { environments: [VPS], activeId: "vps" };
+  assert.equal(w.remoteOnly.applies(), true, "saving the server is enough");
+  const next = launch({ on: true });
+  await next.boot();
+  assert.deepEqual(next.forks, []);
+  assert.equal(next.remoteOnly.onlyServer(), VPS);
+});
+
 test("turning the mode off starts the server at once, on the same data folder, and only once", async () => {
   const w = launch({ on: true });
   await w.boot();

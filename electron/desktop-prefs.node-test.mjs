@@ -541,7 +541,7 @@ function remoteOnlyHandlers({ available, page }) {
   const handlers = new Map(), heard = [];
   registerDesktopPrefs({ prefs, ipcMain: { handle: (c, h) => handlers.set(c, h), on: () => {} }, read: () => null, write: () => {},
     page: () => page.now, cloudOffered: async () => false, remoteOnly: { available: () => available.now, changed: (on) => heard.push(on) } });
-  return { prefs, heard, state: handlers.get("remote-only:state"), set: handlers.get("remote-only:set") };
+  return { prefs, heard, state: handlers.get("remote-only:state"), set: handlers.get("remote-only:set"), connectFirst: handlers.get("remote-only:connect-first") };
 }
 
 test("This computer's page and My Cloud's page read and change remote-only mode, and main hears the change", async () => {
@@ -587,6 +587,21 @@ test("remote-only mode always turns off, with a server saved or not, so the pers
   assert.deepEqual(heard, [true, false]);
 });
 
+test("the first run turns remote-only mode on before a server is saved, and only This computer's page can", async () => {
+  const page = { now: "local" }, available = { now: false };
+  const { prefs, heard, set, connectFirst } = remoteOnlyHandlers({ available, page });
+  for (const other of ["server", "cloud", null]) {
+    page.now = other;
+    assert.throws(() => connectFirst({}), /only available in this app's window/);
+  }
+  assert.equal(prefs.remoteOnly(), false);
+  page.now = "local";
+  assert.deepEqual(await connectFirst({}), { on: true, available: false });
+  assert.equal(prefs.remoteOnly(), true);
+  assert.deepEqual(await set({}, false), { on: false, available: false }, "This computer comes back without a server");
+  assert.deepEqual(heard, [true, false]);
+});
+
 test("a saved server's page has no remote-only bridge; This computer's page and My Cloud's page have it", () => {
   const LOCAL = "http://127.0.0.1:8799", PRELOAD = readFileSync(new URL("./preload.cjs", import.meta.url), "utf8");
   const bridgeAt = (origin, home) => {
@@ -601,6 +616,8 @@ test("a saved server's page has no remote-only bridge; This computer's page and 
   assert.equal(bridgeAt("https://bots.example.test", false).remoteOnly, undefined, "a server added in the Server menu");
   assert.equal(typeof bridgeAt(LOCAL, false).remoteOnly?.set, "function", "This computer");
   assert.equal(typeof bridgeAt("https://home.example.test", true).remoteOnly?.set, "function", "My Cloud");
+  assert.equal(typeof bridgeAt(LOCAL, false).remoteOnly?.connectFirst, "function", "the first run is This computer's");
+  assert.equal(bridgeAt("https://home.example.test", true).remoteOnly?.connectFirst, undefined);
 });
 
 test("the spot the Glance visor was dragged to survives a restart, and Reset forgets it", () => {

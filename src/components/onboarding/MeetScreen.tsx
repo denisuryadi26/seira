@@ -58,7 +58,7 @@ function DemoComposer({ reduced }: { reduced: boolean }) {
 /** The first run's first screen: the app's name, Seira greeting the person and a composer typing one sentence, then one pill. With
  * no AI working yet it offers OpenCode's free models (chosen first), Claude and Codex, and the pill starts, installs or signs in
  * the chosen one; Next comes once an AI has answered its test message. */
-export function MeetScreen({ hosted, initialBot, onNext }: { hosted: boolean; initialBot?: Bot; onNext: () => void }) {
+export function MeetScreen({ hosted, initialBot, onNext, onServerOnly }: { hosted: boolean; initialBot?: Bot; onNext: () => void; onServerOnly?: () => void }) {
   const { state, dispatch } = useStore();
   const reduced = usePrefersReducedMotion();
   const tested = useWelcomeAi(authorizedModels(state.instances, state.config), !hosted);
@@ -161,6 +161,11 @@ export function MeetScreen({ hosted, initialBot, onNext }: { hosted: boolean; in
             <span aria-hidden="true"> · </span></>}
             <button type="button" data-welcome-later="" onClick={onNext} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>
           </p>
+        )}
+        {onServerOnly && (
+          <button type="button" data-server-only-choice="" onClick={onServerOnly} className="mt-2 rounded text-[13px] leading-[18px] text-ink-secondary transition-colors hover:text-ink">
+            {t("onboarding.meet.serverOnly")}
+          </button>
         )}
         {signingIn && failure && <p role="alert" className="mt-2 text-[13px] leading-[18px] text-danger">{failure}</p>}
         {state.config?.boxMissing === "no-bwrap" && (
