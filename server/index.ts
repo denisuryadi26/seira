@@ -5522,7 +5522,7 @@ async function scheduleTurnDigest(input: {
         turnId: input.turnId,
         requestMessageId: activities.find(message => message.turnId === input.turnId && message.requestMessageId)?.requestMessageId,
         turnSucceeded: input.succeeded,
-        ...(input.from ? { from: input.from } : {}),
+        ...(input.from ? { from: input.from, ...speakerThreadFor(input.from, "digest") } : {}),
       }, { kind: "digest.append", key: `${input.threadId}:${input.turnId}` });
     if (input.instanceId && !input.from) {
       const handed = store.taskByThread(input.botId, input.threadId)?.handedMessages?.[input.instanceId];
@@ -9420,7 +9420,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, threadRootId: operation?.threadRootId,
       tool: failedTurnTool(message),
     });
     onDispatchError?.(message);
@@ -9436,7 +9436,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, threadRootId: operation?.threadRootId,
       tool: { name: serverLine(threadLanguage(threadId), "server.rooms.busyElsewhere", { bot: bot.name }), ok: false },
     });
     onDispatchError?.(message);
@@ -9556,7 +9556,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
       tool: failedTurnTool(message),
     });
     reportDispatchError(message);
@@ -9611,7 +9611,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: readyBot.id, name: readyBot.name, color: readyBot.color },
+      from: { botId: readyBot.id, name: readyBot.name, color: readyBot.color }, ...turnScope,
       tool: { name: serverLine(threadLanguage(threadId), "server.rooms.settingsChanged", { bot: readyBot.name }), ok: false },
     });
     reportDispatchError(message);
@@ -9627,7 +9627,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
       tool: { name: serverLine(threadLanguage(threadId), "server.rooms.providerUpdating", { bot: bot.name }), ok: false },
     });
     reportDispatchError(message);
@@ -9642,7 +9642,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
       tool: { name: serverLine(threadLanguage(threadId), "server.rooms.cloudComputerChanging", { bot: bot.name }), ok: false },
     });
     reportDispatchError(message);
@@ -9657,7 +9657,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
       tool: { name: serverLine(threadLanguage(threadId), "server.rooms.becameBusy", { bot: bot.name }), ok: false },
     });
     reportDispatchError(message);
@@ -9750,7 +9750,7 @@ async function runClaimedGroupMemberTurn(
       roomClaimFailure = { parked: false, message };
       store.appendMessage(threadId, {
         role: "bot", kind: "activity",
-        from: { botId: bot.id, name: bot.name, color: bot.color },
+        from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
         tool: failedTurnTool(message, placeFailure ? { place: placeFailure.row } : {}),
       });
       reportDispatchError(message);
@@ -9899,7 +9899,7 @@ async function runClaimedGroupMemberTurn(
       store.appendMessage(threadId, {
         role: "bot",
         kind: "activity",
-        from: { botId: bot.id, name: bot.name, color: bot.color },
+        from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
         tool: { name: briefCrossingLabel(bot.name, crossing.count, threadLanguage(threadId)), ok: true },
       });
     }
@@ -9993,7 +9993,7 @@ async function runClaimedGroupMemberTurn(
       store.appendMessage(threadId, {
         role: "bot",
         kind: "activity",
-        from: { botId: bot.id, name: bot.name, color: bot.color },
+        from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
         tool: { name: roomTurnTimeoutMessage(bot.name, timeoutMinutes, threadLanguage(threadId)), ok: false },
       });
       finish("timed_out");
@@ -10048,7 +10048,7 @@ async function runClaimedGroupMemberTurn(
     const { reset: roomReset, displaced } = roomMemberContexts.dispatch(threadId, readyBot.id, instance.instanceId, cfg.context);
     if (roomReset) {
       store.appendMessage(threadId, {
-        role: "bot", kind: "activity", from: { botId: readyBot.id, name: readyBot.name, color: readyBot.color },
+        role: "bot", kind: "activity", from: { botId: readyBot.id, name: readyBot.name, color: readyBot.color }, ...turnScope,
         tool: { name: roomResetNote(readyBot.name, roomReset, threadLanguage(threadId)), ok: true },
       });
     }
@@ -10114,7 +10114,7 @@ async function runClaimedGroupMemberTurn(
         store.appendMessage(threadId, {
           role: "bot",
           kind: "activity",
-          from: { botId: bot.id, name: bot.name, color: bot.color },
+          from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
           tool: failedTurnTool(message),
         });
         reportDispatchError(message);
@@ -10213,7 +10213,7 @@ async function runClaimedGroupMemberTurn(
     store.appendMessage(threadId, {
       role: "bot",
       kind: "activity",
-      from: { botId: bot.id, name: bot.name, color: bot.color },
+      from: { botId: bot.id, name: bot.name, color: bot.color }, ...turnScope,
       tool: { name: finishedWithoutSummaryLine(bot.name, reasking, threadLanguage(threadId)), ok: false },
     });
     if (!reasking) return true;
@@ -15301,7 +15301,7 @@ function noteTurnsCutByShutdown(): void {
     for (const threadId of group.dm ? [group.threadId] : store.groupTasks(group.id).map((task) => task.threadId)) {
       if (!groupThreadIsWorking(group.id, threadId) || !cut(threadId)) continue;
       const speaker = groupSpeakers.get(threadId);
-      store.appendMessage(threadId, { role: "bot", kind: "activity", ...(speaker ? { from: speaker } : {}), tool: failedNoticeTool("chat.notice.restartInterrupted") });
+      store.appendMessage(threadId, { role: "bot", kind: "activity", ...(speaker ? { from: speaker, ...speakerThreadFor(speaker, "activity") } : {}), tool: failedNoticeTool("chat.notice.restartInterrupted") });
     }
   }
 }
