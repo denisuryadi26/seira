@@ -564,6 +564,16 @@ function PaletteDialog({ close }: { close: () => void }) {
             className="h-full w-full bg-transparent text-[14px] text-ink placeholder:text-ink-tertiary focus:outline-none"
           />
           {scope && <span dir="auto" data-palette-scope="" className="max-w-[45%] shrink-0 truncate rounded-md bg-ink/[0.06] px-2 py-0.5 text-[12px] text-ink-secondary">{scope}</span>}
+          {!edit && (
+            <button
+              type="button"
+              data-palette-cancel=""
+              onClick={close}
+              className="hidden shrink-0 items-center rounded-lg px-2 py-1.5 text-[14px] font-medium text-accent-text hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-md:inline-flex"
+            >
+              {t("common.cancel")}
+            </button>
+          )}
         </div>
         {edit ? (
           <div data-palette-edit-actions="" className="flex shrink-0 justify-end gap-2 p-2">
