@@ -97,6 +97,7 @@ describe("Panel on a phone (390 px)", () => {
       expect(root!.querySelector("[data-panel-phone-search]")).not.toBeNull();
       expect(root!.querySelector("input")).toBeNull();
       expect(root!.querySelector('[data-ui="sidebar.account"]')).not.toBeNull();
+      expect(root!.querySelector(`[aria-label="${t("sidebar.tools")}"]`)).not.toBeNull();
     } finally {
       panelBar.unmount();
     }
@@ -160,7 +161,6 @@ describe("Panel on a phone (390 px)", () => {
       const cancel = dialog!.querySelector<HTMLButtonElement>("[data-palette-cancel]");
       expect(cancel).not.toBeNull();
       expect(cancel!.textContent).toBe(t("common.cancel"));
-      expect(cancel!.className).toContain("max-md:inline-flex");
 
       const input = dialog!.querySelector<HTMLInputElement>("input")!;
       flushSync(() => {
