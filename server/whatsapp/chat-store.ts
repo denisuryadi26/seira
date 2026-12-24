@@ -4,8 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 
 import type { WaMessage, WaPollVote, WaReaction } from "../../shared/whatsapp-wire.ts";
 import { ensurePrivateDir } from "../data-dir.ts";
+import { isSamePerson, openChatAddresses, openChatMove, type Person } from "./chat-address.ts";
 import { type DeliveryState, openDeliveryState } from "./delivery-state.ts";
 import { type ImportProgress, openImportProgress } from "./import-progress.ts";
+import { type InboxRows, openInboxRows } from "./inbox-rows.ts";
+import { createOutboxTables, type Outbox, openOutbox } from "./outbox.ts";
 
 /**
  * The store of WhatsApp chats: `wa/chats.db`, owned by the server.
@@ -14,6 +17,9 @@ import { type ImportProgress, openImportProgress } from "./import-progress.ts";
  * - A message is in one transaction before `store` returns. The caller answers the engine only after that.
  * - A chat in Keep private keeps its chat row and `last_at` only: no text, media, reaction, vote or member.
  *   `makePrivate` removes what a chat held before it went to Keep private, and reads never return a private chat.
+ *   After `endPrivate` only messages from then on are stored, also when the phone sends its older messages again. The
+ *   address keeps that moment, and not the chat: a chat can learn later that it has the address. So older messages of another
+ *   person who had the same phone number are not stored either.
  * - A community keeps no message. When a chat becomes a community, `upsertGroup` removes the messages it stored before.
  * - A message past its `expires_at` is not read, also before the purge job removes it, and one that arrives already past
  *   it is not stored.
@@ -21,12 +27,13 @@ import { type ImportProgress, openImportProgress } from "./import-progress.ts";
  * - An edit or a delete for everyone changes only the message of the author that it names. The phone-number address and
  *   the LID of a person are one author. A delete by a group admin names the author of the deleted message, not the
  *   admin. When the author has an address that the store cannot match, the message stays.
+ * - Both addresses of a person name one direct chat (`chat-address.ts`), also for Keep private.
  * - One person, with either address, has at most one reaction on a message and one vote in a poll: the newest one by
  *   `at`. Taking it back leaves an empty row with its time, so an older one that arrives late does not bring it back.
  * - A message that is deleted for everyone or expired has no reaction and no vote.
  * - `removeNumber` deletes every row of a number and its search rows. Nothing is written for that number after it, also when
  *   a history import still runs.
- * - After `removeNumber` and `clearRemovedText` the file and its write-ahead log hold no text of the number. After any other deletion they can still
+ * - After `removeNumber` or `makePrivate`, and then `clearRemovedText`, the file and its write-ahead log hold no text of the number or the chat. After any other deletion they can still
  *   hold parts of it: `secure_delete` clears the place of the row, but not an older copy that a page split left behind, and
  *   the search index keeps the words until SQLite merges it.
  * - The log table has no message text, no contact name and no phone number.
@@ -113,6 +120,8 @@ export type StoredMessage = {
   deleted: boolean;
   /** The reaction counts of a channel post. Empty for every other message. */
   reactions: ReactionCount[];
+  /** The bot that sent it. Missing when a person did. */
+  by?: string;
 };
 
 /** Names one stored message. Two people can use the same message id in a chat. */
@@ -136,6 +145,10 @@ export type StoredChat = {
   title: string | null;
   parent: string | null;
   lastAt: number | null;
+  /** The number is an admin of the group or the channel. Undefined when WhatsApp did not say. */
+  weAdmin?: boolean;
+  /** Messages in the chat disappear after this time. */
+  ephemeralSecs?: number;
 };
 
 export interface ChatStore {
@@ -145,8 +158,12 @@ export interface ChatStore {
   readonly mediaDir: string;
   /** Which messages still have to go to a bot, and which bot has a chat. */
   readonly delivery: DeliveryState;
+  /** What bots send. */
+  readonly outbox: Outbox;
   /** How far the import of older messages is. */
   readonly imports: ImportProgress;
+  /** What the person reads: the chat list, the messages of a chat, and what is unread. */
+  readonly inbox: InboxRows;
   store(numberId: string, message: WaMessage, source: MessageSource): StoreResult;
   /**
    * Stores up to `HISTORY_BATCH_MESSAGES` messages in one transaction, with the same rules as `store`. The outcome is
@@ -179,9 +196,12 @@ export interface ChatStore {
   /**
    * The privacy transition: call it when a chat goes to Keep private. In one transaction it removes the messages,
    * search rows, reactions, votes and members of the chat, and keeps the chat row and `last_at`.
-   * `droppedMedia` lists the media that is now unused, for the media cache.
+   * `droppedMedia` lists the media that is now unused, for the media cache. Delete those files, and then call
+   * `clearRemovedText`. A second call is safe.
    */
   makePrivate(numberId: string, chat: string): Pick<StoreResult, "droppedMedia">;
+  /** Call it before these addresses leave Keep private: what was written there before this moment is never stored. */
+  endPrivate(numberId: string, addresses: readonly string[]): void;
   /**
    * Deletes every row of a number, also its log and search rows, in one transaction. It covers every table of the database
    * that has a `number_id` column. The rows of other numbers stay.
@@ -191,18 +211,25 @@ export interface ChatStore {
    */
   removeNumber(numberId: string): Pick<StoreResult, "droppedMedia">;
   /**
-   * Rewrites the whole file after `removeNumber`, so no text of the number stays in it. This blocks the server while it
+   * Rewrites the whole file after `removeNumber` or `makePrivate`, so no removed text stays in it. This blocks the server while it
    * runs, and it needs free disk space. It throws when it fails or when a reader blocks it: call it again then. It does not
    * repeat a rewrite that succeeded.
    */
   clearRemovedText(): void;
+  /** Text that `makePrivate` removed can still be in the file, also after a restart: `clearRemovedText` did not end well yet. */
+  hasRemovedText(): boolean;
+  /** The stored address of the chat that this address names now. An address that is not known is its own chat. */
+  chatOf(numberId: string, address: string): string;
+  /** The stored addresses of every chat that has or had this address. More than one: the phone number can have moved. */
+  chatsOf(numberId: string, address: string): string[];
   chat(numberId: string, chat: string): StoredChat | undefined;
   messages(numberId: string, chat: string): StoredMessage[];
   /** The file of a message that `messages` returns now, so not of a private, deleted or expired one. */
   media(message: MessageKey): StoredMedia | undefined;
   /** If any stored message has this file. */
   usesMedia(sha256: string): boolean;
-  search(numberId: string, query: string, limit?: number): StoredMessage[];
+  /** `inChat` leaves out the messages of other chats before the limit counts. */
+  search(numberId: string, query: string, limit?: number, inChat?: (chat: string) => boolean): StoredMessage[];
   close(): void;
 }
 
@@ -281,6 +308,13 @@ const SCHEMA = `
     voter_alt TEXT,
     PRIMARY KEY (number_id, chat_jid, poll_id, voter)
   );
+  CREATE TABLE IF NOT EXISTS wa_private_end (
+    number_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    until INTEGER NOT NULL,
+    PRIMARY KEY (number_id, address)
+  );
+  CREATE TABLE IF NOT EXISTS wa_rewrite (due INTEGER NOT NULL PRIMARY KEY);
   CREATE VIRTUAL TABLE IF NOT EXISTS wa_message_fts USING fts5(text, tokenize = 'unicode61');
   CREATE TABLE IF NOT EXISTS wa_log (
     at INTEGER NOT NULL,
@@ -288,6 +322,7 @@ const SCHEMA = `
     event TEXT NOT NULL,
     detail TEXT
   );
+  CREATE INDEX IF NOT EXISTS wa_log_number ON wa_log (number_id) WHERE event IN ('sent', 'unsent', 'handoff');
 `;
 
 /** The server of a JID, after the `@`. */
@@ -315,13 +350,6 @@ function secureFile(file: string): void {
 }
 
 type Row = Record<string, unknown>;
-
-type Person = { sender: string; sender_alt?: string | null };
-
-/** A person has a phone-number address and a LID, and either one can be missing. */
-function isSamePerson(a: Person, b: Person): boolean {
-  return [a.sender, a.sender_alt].some((address) => typeof address === "string" && (address === b.sender || address === b.sender_alt));
-}
 
 /** If a stored message has the author that `message` names. */
 function hasAuthor(row: Row, message: WaMessage): boolean {
@@ -351,12 +379,12 @@ function toMessage(row: Row): StoredMessage {
     edited: row.edited === 1,
     deleted: row.deleted === 1,
     reactions: typeof row.reactions === "string" ? (JSON.parse(row.reactions) as ReactionCount[]) : [],
+    ...(typeof row.by === "string" ? { by: row.by } : {}),
   };
 }
 
 export function openChatStore(options: ChatStoreOptions): ChatStore {
   const now = options.now ?? Date.now;
-  const keepPrivate = options.keepPrivate ?? (() => false);
   const mediaDir = join(options.dir, "media");
   // Owner-only also when the data folder setting lets the group in: chats are never shared with a group.
   ensurePrivateDir(options.dir, { groupAccess: false });
@@ -375,7 +403,16 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
   }
-  const delivery = openDeliveryState(db, { keepPrivate, now });
+  if (!(db.prepare("PRAGMA table_info(wa_chat)").all() as { name: string }[]).some(({ name }) => name === "wiped")) db.exec("ALTER TABLE wa_chat ADD COLUMN wiped INTEGER");
+  createOutboxTables(db);
+  const addresses = openChatAddresses(db);
+  const { chatOf } = addresses;
+  const keepPrivate: KeepPrivate = (numberId, chat) =>
+    options.keepPrivate !== undefined && addresses.addressesOf(numberId, chat).some((address) => options.keepPrivate!(numberId, address));
+  const removedNumbers = new Set<string>();
+  const delivery = openDeliveryState(db, { keepPrivate, now, removed: (numberId) => removedNumbers.has(numberId), addresses });
+  const inbox = openInboxRows(db, { keepPrivate, now, addresses });
+  const moveChat = openChatMove(db);
   for (const sidecar of [`${file}-wal`, `${file}-shm`]) if (existsSync(sidecar)) secureFile(sidecar);
 
   const chatKind = db.prepare("SELECT kind FROM wa_chat WHERE number_id = ? AND chat_jid = ?");
@@ -384,6 +421,7 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
      ON CONFLICT (number_id, chat_jid) DO UPDATE SET last_at = MAX(COALESCE(last_at, 0), excluded.last_at)`,
   );
   const findById = db.prepare("SELECT * FROM wa_message WHERE number_id = ? AND chat_jid = ? AND id = ?");
+  const firstAt = db.prepare("SELECT MIN(at) AS at FROM wa_message WHERE number_id = ? AND chat_jid = ? AND NOT (source = 'history' AND kind = 'call')");
   const insertMessage = db.prepare(
     `INSERT INTO wa_message (number_id, chat_jid, id, sender, sender_alt, from_me, at, kind, text, quoted, mentions,
        media_mime, media_size, media_name, media_sha256, media_ref, source, expires_at, edited, deleted)
@@ -426,6 +464,15 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
        ephemeral_secs = COALESCE(excluded.ephemeral_secs, ephemeral_secs)`,
   );
   const chatMediaHashes = db.prepare("SELECT DISTINCT media_sha256 AS sha256 FROM wa_message WHERE number_id = ? AND chat_jid = ? AND media_sha256 IS NOT NULL");
+  const holdsContent = db.prepare(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM wa_message WHERE number_id = ? AND chat_jid = ?)
+       OR EXISTS (SELECT 1 FROM wa_reaction WHERE number_id = ? AND chat_jid = ?) OR EXISTS (SELECT 1 FROM wa_vote WHERE number_id = ? AND chat_jid = ?)
+       OR EXISTS (SELECT 1 FROM wa_member WHERE number_id = ? AND chat_jid = ?)
+       OR EXISTS (SELECT 1 FROM wa_chat WHERE number_id = ? AND chat_jid = ? AND wiped IS NULL)`,
+  );
+  // Without a message, the file can still have the words of one that expired. Only a chat with this mark never wrote one since.
+  const setWiped = db.prepare("UPDATE wa_chat SET wiped = 1 WHERE number_id = ? AND chat_jid = ?");
+  const clearWiped = db.prepare("UPDATE wa_chat SET wiped = NULL WHERE number_id = ? AND chat_jid = ? AND wiped IS NOT NULL");
   const eraseChatSearch = db.prepare("DELETE FROM wa_message_fts WHERE rowid IN (SELECT seq FROM wa_message WHERE number_id = ? AND chat_jid = ?)");
   const eraseChatMessages = db.prepare("DELETE FROM wa_message WHERE number_id = ? AND chat_jid = ?");
   const eraseChatReactions = db.prepare("DELETE FROM wa_reaction WHERE number_id = ? AND chat_jid = ?");
@@ -439,10 +486,19 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
   const numberTables = db.prepare(
     `SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c WHERE t.type = 'table' AND c.name = 'number_id'`,
   );
-  const removedNumbers = new Set<string>();
   const imports = openImportProgress(db, { now, removed: (numberId) => removedNumbers.has(numberId) });
+  const rewriteDue = db.prepare("SELECT 1 FROM wa_rewrite LIMIT 1");
+  const setRewriteDue = db.prepare("INSERT OR IGNORE INTO wa_rewrite (due) VALUES (1)");
+  const clearRewriteDue = db.prepare("DELETE FROM wa_rewrite");
+  const privateEnd = db.prepare("SELECT until FROM wa_private_end WHERE number_id = ? AND address = ?");
+  const setPrivateEnd = db.prepare(
+    "INSERT INTO wa_private_end (number_id, address, until) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET until = MAX(until, excluded.until)",
+  );
+  const isRewriteDue = (): boolean => rewriteDue.get() !== undefined;
   /** False from a removal until the file was rewritten after it. */
-  let rewritten = true;
+  let rewritten = !isRewriteDue();
+  /** False from a removal until the write-ahead log is empty: it can still hold what the file does not. */
+  let logClear = rewritten;
   /** True after this store rewrote the file. */
   let rewrittenOnce = false;
 
@@ -461,13 +517,18 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     }
   }
 
-  const discarded = (numberId: string, reason: string): StoreResult => {
+  const discarded = (numberId: string, reason: string, droppedMedia: string[] = []): StoreResult => {
     if (!removedNumbers.has(numberId)) log.run(now(), numberId, "discarded", reason);
-    return { outcome: "discarded", droppedMedia: [] };
+    return { outcome: "discarded", droppedMedia };
   };
 
   function dropIfUnused(sha256: string | null | undefined, into: string[]): void {
     if (sha256 && !mediaInUse.get(sha256) && !into.includes(sha256)) into.push(sha256);
+  }
+
+  function dropMessage(seq: number): void {
+    deleteFts.run(seq);
+    deleteMessage.run(seq);
   }
 
   /** Removes the messages, search rows, reactions and votes of one chat. Keeps the chat row. Runs in a transaction. */
@@ -480,9 +541,33 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     for (const sha256 of hashes) dropIfUnused(sha256, into);
   }
 
+  /** The same for a chat in Keep private: its text must go from the whole file too. */
+  function erasePrivateChat(numberId: string, chat: string, into: string[]): boolean {
+    if (!holdsContent.get(numberId, chat, numberId, chat, numberId, chat, numberId, chat, numberId, chat)) return false;
+    eraseChatContent(numberId, chat, into);
+    clearMembers.run(numberId, chat);
+    // FTS5 keeps the words of a deleted row in its index until the parts of the index are merged.
+    db.exec("INSERT INTO wa_message_fts (wa_message_fts) VALUES ('optimize')");
+    setWiped.run(numberId, chat);
+    setRewriteDue.run();
+    rewritten = false;
+    logClear = false;
+    return true;
+  }
+
+  /** The end of the last time that an address of the chat was in Keep private, or 0. */
+  const openSince = (numberId: string, chat: string): number =>
+    Math.max(0, ...addresses.addressesOf(numberId, chat).map((address) => (privateEnd.get(numberId, address) as { until: number } | undefined)?.until ?? 0));
+
   /** The stored copies of a message by the author that `message` names. */
   function authored(numberId: string, message: WaMessage): Row[] {
     return (findById.all(numberId, message.chat, message.id) as Row[]).filter((row) => hasAuthor(row, message));
+  }
+
+  /** The chat was there before the messages that the store has. A copy of one of them, or a call, does not show that. */
+  function isBeforeChat(numberId: string, message: WaMessage): boolean {
+    const first = (firstAt.get(numberId, message.chat) as { at: number | null }).at;
+    return first === null || (message.at < first && message.kind !== "call" && authored(numberId, message).length === 0);
   }
 
   /** Replaces the reaction counts of a post. Returns true when they changed. */
@@ -502,17 +587,40 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     deleteVotesOf.run(numberId, chat, message);
   }
 
+  /** The address under which the store has the chat, after it learned what `person` tells about it. Runs in a transaction. */
+  function learnedChat(numberId: string, chat: string, person: Person, at: number, dropped: string[], mixed = false): string {
+    const learned = addresses.learn(numberId, chat, person, at, mixed);
+    if (learned === undefined) return chatOf(numberId, chat, at);
+    if (!learned.isNews) return learned.chat;
+    if (learned.move !== undefined) {
+      const { from, into } = learned.move;
+      const { media, erased } = moveChat(numberId, from, into);
+      for (const { seq, id } of erased) {
+        deleteFts.run(seq);
+        eraseMessage.run(seq);
+        eraseOrphanedAddons(numberId, into, id);
+      }
+      for (const sha256 of media) dropIfUnused(sha256, dropped);
+      log.run(now(), numberId, "chats", into === learned.chat ? "joined" : "set_apart");
+    }
+    // Only the other address was in Keep private until now.
+    if (keepPrivate(numberId, learned.chat)) erasePrivateChat(numberId, learned.chat, dropped);
+    return learned.chat;
+  }
+
   const reactions = { label: "reaction", find: findReactions, remove: deleteReaction, put: putReaction };
   const votes = { label: "vote", find: findVotes, remove: deleteVote, put: putVote };
 
   /** Keeps `value` as the newest one of `person` on `message`. */
-  function storeAddon(table: typeof reactions, numberId: string, chat: string, message: string, person: Person, value: string, at: number): StoreOutcome {
+  function storeAddon(table: typeof reactions, numberId: string, named: string, message: string, person: Person, value: string, at: number): StoreOutcome {
     return inTransaction(() => {
       if (removedNumbers.has(numberId)) return discarded(numberId, "removed").outcome;
-      if (isStatusUpdate(chat)) return discarded(numberId, "status").outcome;
+      if (isStatusUpdate(named)) return discarded(numberId, "status").outcome;
+      // A file that no message uses any more is deleted when the media cache opens.
+      const chat = learnedChat(numberId, named, person, at, []);
       const known = chatKind.get(numberId, chat) as { kind: string } | undefined;
       if (known?.kind === "community") return discarded(numberId, "community").outcome;
-      if (keepPrivate(numberId, chat)) return discarded(numberId, "private").outcome;
+      if (keepPrivate(numberId, chat) || at < openSince(numberId, chat)) return discarded(numberId, "private").outcome;
       const targets = (findById.all(numberId, chat, message) as Row[]).map(toMessage);
       const gone = (target: StoredMessage) => target.deleted || (target.expiresAt !== null && target.expiresAt <= now());
       if (targets.length > 0 && targets.every(gone)) return discarded(numberId, "gone").outcome;
@@ -530,19 +638,26 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     });
   }
 
-  function storeInTransaction(numberId: string, message: WaMessage, source: MessageSource): StoreResult {
-    const chat = message.chat;
+  /** `by` is the bot that is about to send the message. */
+  function storeInTransaction(numberId: string, arrived: WaMessage, source: MessageSource, by?: string): StoreResult {
     if (removedNumbers.has(numberId)) return discarded(numberId, "removed");
-    if (isStatusUpdate(chat)) return discarded(numberId, "status");
+    if (isStatusUpdate(arrived.chat)) return discarded(numberId, "status");
+    const dropped: string[] = [];
+    // An own message has its other addresses beside the chat. A copy of what a bot sent also tells to which address it went.
+    const other = arrived.chat_alt ?? (arrived.from_me ? outbox.sentTo(numberId, arrived.id) : undefined);
+    const person: Person = arrived.from_me && other !== undefined ? { sender: arrived.chat, sender_alt: other } : arrived;
+    const chat = learnedChat(numberId, arrived.chat, person, arrived.at, dropped);
+    const message: WaMessage = { ...arrived, chat };
     const known = chatKind.get(numberId, chat) as { kind: string } | undefined;
     if (known?.kind === "community") return discarded(numberId, "community");
+    const sentBy = by ?? (message.from_me ? outbox.cameBack(numberId, message.id) : undefined);
     // A chat in Keep private keeps its row and `last_at`. Nothing else of it is written.
     upsertChat.run(numberId, chat, known ? (known.kind as ChatKind) : kindOfJid(chat), message.at);
     if (!known) delivery.chatAdded(numberId, chat, source === "live");
-    else if (source === "history") delivery.chatIsOld(numberId, chat);
-    if (keepPrivate(numberId, chat)) return discarded(numberId, "private");
+    else if (source === "history" && isBeforeChat(numberId, message)) delivery.chatIsOld(numberId, chat);
+    const since = openSince(numberId, chat);
+    if (keepPrivate(numberId, chat) || message.at < since) return discarded(numberId, "private", dropped);
 
-    const dropped: string[] = [];
     if (message.change === "delete") {
       const rows = authored(numberId, message);
       if (rows.length === 0) {
@@ -588,14 +703,18 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
         log.run(now(), numberId, "edited", null);
         return { outcome: "stored", droppedMedia: dropped };
       }
+      // The message can be from the time in Keep private, and an edit has all of its words.
+      if (since > 0) return discarded(numberId, "private", dropped);
     } else if (existing) {
+      // The stored message of a bot learns here that it disappears.
+      if (sentBy !== undefined && existing.expires_at === null && existing.deleted !== 1 && message.expires_at !== undefined) setExpiry.run(message.expires_at, existing.seq as number);
       // Also a copy that arrives late, after the message was deleted for everyone: it must not bring the text back.
       return { outcome: "duplicate", droppedMedia: dropped };
     }
     // A message that is already past its time is not kept: the purge job would remove it at once.
     if (message.expires_at !== undefined && message.expires_at <= now()) {
       eraseOrphanedAddons(numberId, chat, message.id);
-      return discarded(numberId, "expired");
+      return discarded(numberId, "expired", dropped);
     }
 
     // `edit` of a message that never arrived is stored as the message itself.
@@ -621,18 +740,43 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
       message.change === "edit" ? 1 : 0,
       0,
     );
+    clearWiped.run(numberId, chat);
     if (message.text) insertFts.run(Number(result.lastInsertRowid), message.text);
-    // Also a copy from the history, when no bot has got the notice yet.
-    if (source === "live" || noticeWasDue) delivery.messageAdded(numberId, message, Number(result.lastInsertRowid));
+    if (sentBy !== undefined) setBy.run(sentBy, Number(result.lastInsertRowid));
+    // What a bot sent starts no quiet period. A copy from the history counts too when no bot has got the notice yet.
+    else if (source === "live" || noticeWasDue) {
+      delivery.messageAdded(numberId, message, Number(result.lastInsertRowid));
+      inbox.arrived(numberId, message, Number(result.lastInsertRowid));
+    }
     log.run(now(), numberId, "stored", source);
     return { outcome: "stored", droppedMedia: dropped };
   }
+
+  inTransaction(() => {
+    // The files are deleted when the media cache opens.
+    for (const { numberId, chat, person, at, mixed } of addresses.untold()) learnedChat(numberId, chat, person, at, [], mixed);
+  });
+  const outbox = openOutbox({
+    db,
+    now,
+    keepPrivate,
+    inTransaction,
+    store: (numberId, bot, message) => storeInTransaction(numberId, message, "live", bot).outcome === "stored",
+    remove: dropMessage,
+    removed: (numberId) => removedNumbers.has(numberId),
+  });
+  const setBy = db.prepare(`UPDATE wa_message SET "by" = ? WHERE seq = ?`);
+  const setExpiry = db.prepare("UPDATE wa_message SET expires_at = ? WHERE seq = ?");
 
   return {
     file,
     mediaDir,
     delivery,
     imports,
+    inbox,
+    outbox: { ...outbox, sent: (numberId, chat, id) => outbox.sent(numberId, chatOf(numberId, chat), id), messageId: (numberId, chat, seq) => outbox.messageId(numberId, chatOf(numberId, chat), seq) },
+    chatOf: (numberId, address) => chatOf(numberId, address),
+    chatsOf: addresses.chatsOf,
     store(numberId, message, source) {
       return inTransaction(() => storeInTransaction(numberId, message, source));
     },
@@ -716,13 +860,23 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
         return result;
       });
     },
-    makePrivate(numberId, chat) {
+    makePrivate(numberId, named) {
       return inTransaction(() => {
         const dropped: string[] = [];
-        eraseChatContent(numberId, chat, dropped);
-        clearMembers.run(numberId, chat);
-        if (!removedNumbers.has(numberId)) log.run(now(), numberId, "private", "erased");
+        let erased = false;
+        for (const chat of addresses.chatsOf(numberId, named)) {
+          if (erasePrivateChat(numberId, chat, dropped)) erased = true;
+          delivery.setWaiting(numberId, chat, false);
+        }
+        if (erased && !removedNumbers.has(numberId)) log.run(now(), numberId, "private", "erased");
         return { droppedMedia: dropped };
+      });
+    },
+    endPrivate(numberId, ended) {
+      // WhatsApp gives the time of a message in whole seconds.
+      const until = Math.floor(now() / 1000) * 1000;
+      inTransaction(() => {
+        for (const address of ended) setPrivateEnd.run(numberId, address, until);
       });
     },
     removeNumber(numberId) {
@@ -755,8 +909,13 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
       // SQLite reports a checkpoint that a reader blocks in its answer, not as an error.
       const { busy } = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number };
       if (busy !== 0) throw new Error("The write-ahead log is in use.");
+      // Not before the log is empty: when the program ends in between, the next start has to do both again.
+      clearRewriteDue.run();
+      logClear = true;
     },
-    chat(numberId, chat) {
+    hasRemovedText: () => !rewritten || !logClear,
+    chat(numberId, named) {
+      const chat = chatOf(numberId, named);
       const row = db.prepare("SELECT * FROM wa_chat WHERE number_id = ? AND chat_jid = ?").get(numberId, chat) as Row | undefined;
       if (!row) return undefined;
       return {
@@ -766,9 +925,12 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
         title: row.title === null ? null : String(row.title),
         parent: row.parent_jid === null ? null : String(row.parent_jid),
         lastAt: row.last_at === null ? null : Number(row.last_at),
+        ...(row.we_admin === null ? {} : { weAdmin: row.we_admin === 1 }),
+        ...(row.ephemeral_secs === null ? {} : { ephemeralSecs: Number(row.ephemeral_secs) }),
       };
     },
-    messages(numberId, chat) {
+    messages(numberId, named) {
+      const chat = chatOf(numberId, named);
       // A chat in Keep private returns nothing, and a message past `expires_at` is hidden before the purge job runs.
       if (keepPrivate(numberId, chat)) return [];
       const rows = db
@@ -778,13 +940,13 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
     },
     media({ numberId, chat, id, sender }) {
       if (keepPrivate(numberId, chat)) return undefined;
-      const row = findMedia.get(numberId, chat, id, sender, now()) as StoredMedia | undefined;
+      const row = findMedia.get(numberId, chatOf(numberId, chat), id, sender, now()) as StoredMedia | undefined;
       return row && { ...row };
     },
     usesMedia(sha256) {
       return mediaInUse.get(sha256) !== undefined;
     },
-    search(numberId, query, limit = 20) {
+    search(numberId, query, limit = 20, inChat = () => true) {
       // The phrase is quoted, so a search word cannot act as an FTS operator.
       const phrase = `"${query.replace(/"/g, '""')}"`;
       const wanted = Math.max(1, Math.min(limit, 200));
@@ -798,7 +960,7 @@ export function openChatStore(options: ChatStoreOptions): ChatStore {
       for (let offset = 0; found.length < wanted; offset += wanted) {
         const rows = page.all(phrase, numberId, now(), wanted, offset) as Row[];
         for (const row of rows) {
-          if (found.length < wanted && !keepPrivate(numberId, String(row.chat_jid))) found.push(toMessage(row));
+          if (found.length < wanted && !keepPrivate(numberId, String(row.chat_jid)) && inChat(String(row.chat_jid))) found.push(toMessage(row));
         }
         if (rows.length < wanted) break;
       }

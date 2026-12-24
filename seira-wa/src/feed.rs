@@ -17,6 +17,7 @@ use whatsapp_rust::types::events::{Event as ClientEvent, InboundMessage, LazyHis
 use whatsapp_rust::types::message::MessageInfo;
 use whatsapp_rust::wacore::history_sync::MAX_DECOMPRESSED;
 use whatsapp_rust::wacore::store::error::StoreError;
+use whatsapp_rust::waproto::whatsapp::message::HistorySyncType;
 use whatsapp_rust::{
     Client, HistorySyncDurabilityHook, HistorySyncKey, HistorySyncMetadata, HookResult,
     InboundDurabilityHook, Jid as ClientJid, Server, async_trait,
@@ -25,6 +26,7 @@ use whatsapp_rust::{
 use crate::ack::Unconfirmed;
 use crate::backend::Events;
 use crate::command::{Jid, OpaqueId};
+use crate::device::DeviceData;
 use crate::event::{Event, Message, Newsletter, PollVote, Source, State};
 use crate::kept::{self, Kept};
 use crate::live::now;
@@ -54,6 +56,8 @@ pub struct Feed {
     kept: Notify,
     /// The server gets every kept message again, not only the new ones.
     again: AtomicBool,
+    /// What found no place in the store and none in the queue of its session.
+    late: Mutex<Vec<Arc<ClientEvent>>>,
     /// The server hears nothing more from this process.
     ended: AtomicBool,
 }
@@ -75,6 +79,7 @@ impl Feed {
             unconfirmed: Notify::new(),
             kept: Notify::new(),
             again: AtomicBool::new(false),
+            late: Mutex::default(),
             ended: AtomicBool::new(false),
         }
     }
@@ -97,9 +102,25 @@ impl Feed {
 
     /// Tells the server the addresses of the number, so it finds a mention of the number in a group.
     pub fn introduce(&self, client: &Client) {
-        let Some(account) = self.account(client) else {
+        if let Some(account) = self.account(client) {
+            self.introduce_as(&account);
+        }
+    }
+
+    /// Does the same from the store, before a client runs. The server takes no event of a number before it knows whose
+    /// phone it is, and a client can have messages before it reports that it is connected.
+    pub async fn introduce_stored(&self, device: &DeviceData) {
+        let Some((phone, lid)) = device.addresses().await else {
             return;
         };
+        self.introduce_as(&Account {
+            phone,
+            lid,
+            refer: Arc::new(|_| None),
+        });
+    }
+
+    fn introduce_as(&self, account: &Account) {
         self.emit(&Event::Account {
             number: &self.number,
             addresses: &account.own_addresses(),
@@ -151,6 +172,35 @@ impl Feed {
         let all = messages.iter().all(|message| keep(message).is_ok());
         self.kept.notify_one();
         all
+    }
+
+    /// Holds an event that the queue of its session has no place for, when the client confirms it although the
+    /// session ends. A session that ends gives only the few events that the client works on.
+    pub fn hold(&self, event: Arc<ClientEvent>) {
+        if matches!(
+            &*event,
+            ClientEvent::UndecryptableMessage(_) | ClientEvent::Messages(_)
+        ) {
+            lock(&self.late).push(event);
+        }
+    }
+
+    /// Writes down what [`Feed::hold`] has, when the store works again.
+    pub fn keep_late(&self) {
+        let mut works = true;
+        // Each try can wait for the store, so the first one that fails is the last one.
+        lock(&self.late).retain(|event| {
+            works = works && self.keep(event);
+            !works
+        });
+    }
+
+    /// Gives the server what the store still did not take.
+    pub async fn report_late(&self, client: &Client) {
+        let late = std::mem::take(&mut *lock(&self.late));
+        for event in late {
+            self.report(client, &event).await;
+        }
     }
 
     /// Makes [`Feed::deliver_kept`] start again with the oldest message.
@@ -371,15 +421,26 @@ impl Feed {
         sealed: &SealedVote,
         secrets: Instant,
     ) -> Result<Option<PollVote>, StoreError> {
-        let poll = sealed.poll().as_str();
         let mut creators = Vec::new();
         for creator in sealed.creators() {
             let alias = alias(client, creator).await;
             creators.push((creator, alias));
         }
+        self.find_vote(chat, sealed, &creators, secrets).await
+    }
+
+    /// `creators` has each address of the creator of the poll, with one more that the client knows.
+    async fn find_vote(
+        &self,
+        chat: &ClientJid,
+        sealed: &SealedVote,
+        creators: &[(&ClientJid, Option<ClientJid>)],
+        secrets: Instant,
+    ) -> Result<Option<PollVote>, StoreError> {
+        let poll = sealed.poll().as_str();
         for time in [Instant::now(), secrets] {
             sleep_until(time).await;
-            for (creator, alias) in &creators {
+            for (creator, alias) in creators {
                 for address in std::iter::once(*creator).chain(alias) {
                     let secret = self
                         .sessions
@@ -398,6 +459,9 @@ impl Feed {
     async fn message(&self, client: &Client, mut message: Message) -> Result<(), Unconfirmed> {
         if message.sender_alt.is_none() {
             message.sender_alt = other_address(client, &message.sender).await;
+        }
+        if message.from_me && message.chat_alt.is_none() {
+            message.chat_alt = other_person(client, &message.chat).await;
         }
         let eid = &next_eid();
         let event = Event::Msg {
@@ -465,10 +529,18 @@ impl Feed {
             }
         });
         let command = request.and_then(|request| lock(&self.requests).get(request).cloned());
+        let on_demand = metadata.sync_type == Some(HistorySyncType::ON_DEMAND as i32);
         let mut others = HashMap::new();
         while let Some(batch) = batches.next().await? {
             let mut batch = batch?;
             for message in &mut batch.messages {
+                if message.from_me {
+                    if !others.contains_key(&message.chat) {
+                        let other = other_person(client, &message.chat).await;
+                        others.insert(message.chat.clone(), other);
+                    }
+                    message.chat_alt = others[&message.chat].clone();
+                }
                 if message.sender_alt.is_some() {
                     continue;
                 }
@@ -482,7 +554,12 @@ impl Feed {
             let event = Event::History {
                 number: &self.number,
                 eid,
-                id: command.as_ref().map(OpaqueId::as_str),
+                // This process may not know the request any more. The server must not take the answer
+                // for the import after linking.
+                id: command
+                    .as_ref()
+                    .map(OpaqueId::as_str)
+                    .or(on_demand.then_some(eid.as_str())),
                 batch: &batch,
             };
             self.deliver(eid, &event).await?;
@@ -575,6 +652,15 @@ async fn other_address(client: &Client, person: &Jid) -> Option<Jid> {
     Jid::try_from(other.to_string()).ok()
 }
 
+/// Like [`other_address`], for a chat. A group or a channel has none.
+async fn other_person(client: &Client, chat: &Jid) -> Option<Jid> {
+    let server = chat.as_str().rsplit('@').next();
+    if !matches!(server, Some("lid" | "s.whatsapp.net")) {
+        return None;
+    }
+    other_address(client, chat).await
+}
+
 async fn alias(client: &Client, person: &ClientJid) -> Option<ClientJid> {
     let known = client.get_lid_pn_entry(person).await.ok()??;
     Some(if person.is_lid() {
@@ -595,8 +681,102 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
+    use std::pin::Pin;
+
+    use tokio::time::sleep;
+    use whatsapp_rust::types::message::{MessageInfo, MessageSource};
+    use whatsapp_rust::wacore::poll::{compute_option_hash, encrypt_poll_vote_with_secret};
+    use whatsapp_rust::wacore::store::traits::MsgSecretStore as _;
+    use whatsapp_rust::waproto::whatsapp as wa;
+
     use super::*;
+
+    const ANN: &str = "10000000002@s.whatsapp.net";
+    const SECRET: [u8; 32] = [7; 32];
+
+    struct NoServer;
+
+    impl Events for NoServer {
+        fn emit(&self, _: &Event<'_>) {}
+
+        fn deliver<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a Event<'a>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), Unconfirmed>> + Send + 'a>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// A vote of Ann in her own poll.
+    fn sealed_vote() -> SealedVote {
+        let choice = [compute_option_hash("Rice").to_vec()];
+        let (payload, iv) =
+            encrypt_poll_vote_with_secret(&choice, &SECRET, "P1", ANN, ANN).unwrap();
+        let mut key = wa::MessageKey::default();
+        key.id = Some("P1".into());
+        key.from_me = Some(true);
+        let mut vote = wa::message::PollEncValue::default();
+        vote.enc_payload = Some(payload);
+        vote.enc_iv = Some(iv.to_vec());
+        let mut update = wa::message::PollUpdateMessage::default();
+        update.poll_creation_message_key = Some(key).into();
+        update.vote = Some(vote).into();
+        let mut message = wa::Message::default();
+        message.poll_update_message = Some(update).into();
+
+        let ann: ClientJid = ANN.parse().unwrap();
+        let mut info = MessageInfo::default();
+        info.id = "V1".into();
+        info.source = MessageSource {
+            chat: ann.clone(),
+            sender: ann,
+            ..Default::default()
+        };
+        let arrived = InboundMessage::builder()
+            .message(Arc::new(message))
+            .info(Arc::new(info))
+            .build();
+        let account = Account {
+            phone: "10000000000@s.whatsapp.net".parse().unwrap(),
+            lid: None,
+            refer: Arc::new(|_| None),
+        };
+        match normalize::message(&arrived, &account) {
+            Some(Arrived::Vote(vote)) => vote,
+            _ => panic!("not a vote"),
+        }
+    }
+
+    /// Time passes only while nothing reads or writes the store.
+    #[tokio::test(start_paused = true)]
+    async fn a_poll_secret_that_the_client_writes_late_opens_the_vote() {
+        let folder = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(Sessions::open(folder.path()).await.unwrap());
+        let device = sessions.create().await.unwrap();
+        let feed = Feed::new(
+            "n1".into(),
+            device.device_id(),
+            Arc::clone(&sessions),
+            Arc::new(NoServer),
+        );
+        let (ann, sealed) = (ANN.parse().unwrap(), sealed_vote());
+        let creators = [(&ann, None)];
+
+        let start = Instant::now();
+        let vote = feed.find_vote(&ann, &sealed, &creators, start + SECRET_WAIT);
+        let written = async {
+            sleep(SECRET_WAIT / 2).await;
+            device.put_msg_secret(ANN, ANN, "P1", &SECRET).await
+        };
+        let (vote, written) = tokio::join!(vote, written);
+        written.unwrap();
+        assert_eq!(vote.unwrap().unwrap().poll.as_str(), "P1");
+        assert!(start.elapsed() >= SECRET_WAIT);
+    }
 
     #[tokio::test]
     async fn a_reader_that_panics_does_not_end_normally() {

@@ -107,6 +107,15 @@ describe("file modes (AC-46)", () => {
     expect(statSync(join(dir, "media")).mode & 0o777).toBe(0o700);
   });
 
+  it.skipIf(!posix)("repairs the files that SQLite keeps beside the database, which a stop can leave there", () => {
+    const { dir, store } = open();
+    store.store(number, msg({}), "live");
+    const beside = [`${store.file}-wal`, `${store.file}-shm`];
+    for (const file of beside) chmodSync(file, 0o666);
+    stores.push(openChatStore({ dir }));
+    for (const file of beside) expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
   it.skipIf(!posix)("keeps wa/ and wa/media/ owner-only when the data folder setting allows group access", () => {
     vi.stubEnv("SEIRA_DATA_DIR_GROUP_ACCESS", "1");
     const dir = join(tempDir(), "wa");
@@ -483,6 +492,34 @@ describe("edit and delete for everyone (AC-34)", () => {
     expect(kept).toMatchObject({ text: "hello there", edited: false, deleted: false });
   });
 
+  describe("with a copy under each address", () => {
+    /** Two copies that nothing links: neither of them names the other address. */
+    const twoCopies = () => {
+      const { store } = open();
+      store.store(number, msg({ chat: group, sender: ann, text: "first copy" }), "live");
+      store.store(number, msg({ chat: group, sender: annLid, text: "second copy" }), "live");
+      expect(store.messages(number, group)).toHaveLength(2);
+      return store;
+    };
+    const both = { chat: group, sender: ann, sender_alt: annLid };
+
+    it.each([["first", ann], ["second", annLid]])("erases the other copy when the %s one was deleted before", (_which, sender) => {
+      const store = twoCopies();
+      store.store(number, msg({ chat: group, sender, change: "delete", text: undefined }), "live");
+      expect(store.messages(number, group).filter((row) => row.deleted)).toHaveLength(1);
+      expect(store.store(number, msg({ ...both, change: "delete", text: undefined }), "live").outcome).toBe("stored");
+      for (const row of store.messages(number, group)) expect(row).toMatchObject({ text: null, deleted: true });
+      expect(store.search(number, "copy")).toEqual([]);
+    });
+
+    it.each([["first", ann], ["second", annLid]])("changes no copy in an edit when the %s one was deleted before", (_which, sender) => {
+      const store = twoCopies();
+      store.store(number, msg({ chat: group, sender, change: "delete", text: undefined }), "live");
+      expect(store.store(number, msg({ ...both, change: "edit", text: "other words" }), "live").outcome).toBe("duplicate");
+      expect(store.search(number, "other")).toEqual([]);
+    });
+  });
+
   it("knows a late copy from the other address when the delete arrived first", () => {
     const { store } = open();
     store.store(number, msg({ chat: group, sender: ann, sender_alt: annLid, change: "delete", text: undefined }), "live");
@@ -550,8 +587,8 @@ describe("a store of an earlier version", () => {
     const again = openChatStore({ dir });
     stores.push(again);
     expect(again.messages(number, person)).toMatchObject([{ text: "hello there", reactions: [] }]);
-    expect(again.storeReaction(number, react({ sender: annLid, sender_alt: person, at: 3_000 }))).toBe("stored");
-    expect(again.storeVote(number, vote({ voter: annLid, voter_alt: person, at: 3_000 }))).toBe("stored");
+    expect(again.storeReaction(number, react({ sender: annLid, sender_alt: person, at: msg().at + 1 }))).toBe("stored");
+    expect(again.storeVote(number, vote({ voter: annLid, voter_alt: person, at: msg().at + 1 }))).toBe("stored");
     for (const table of ["wa_reaction", "wa_vote"]) expect(count(dir, table)).toBe(1);
   });
 });

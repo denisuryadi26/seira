@@ -7,6 +7,44 @@ Use WhatsApp on your phone to chat with one Seira bot. Each connection links
 one WhatsApp agent to one bot. Your messages appear in the bot's **WhatsApp**
 conversation in Seira.
 
+This is not the same as a WhatsApp number that you link to Seira. In the
+settings of a bot, the **WhatsApp Agents** row is the feature of this guide. A
+row that says **WhatsApp number** shows a number that you linked in Apps and that
+the bot handles. It opens the page of that number.
+
+On that page, the **Who handles it** tab adds, changes or removes the bots and
+departments of the number. Each one has a role, the chats that it takes, and for
+a department the way that Seira picks a bot. The tab also says when bots answer in
+groups and how many new chats a bot may start in a day.
+
+In Advanced, the tab also has **Who answers first**, a list of rules. A rule picks a bot
+or a department for chosen chats, or for a message that has one of its names. The first
+rule that matches counts, and you can move a rule up or down. A bot that answered in a
+chat in the last 24 hours keeps that chat. When no rule matches, the last rule in the
+list decides. Without rules, the first bot or department of the number that can take
+the chat answers. A rule never gives a bot more than its role and its chats allow.
+Below the rules, **Connection** shows as what the number is linked, when it was last
+connected, and how much storage the chats and files of all your numbers take. A detail
+that Seira does not know is left out.
+
+To keep a chat private, open it in the **Chats** tab and choose **Keep private**.
+Seira deletes the messages and files that it saved from the chat, and no bot can
+open it. What a bot already read or wrote in its own conversation stays there, and
+so do backups that you made. When you turn it off, Seira saves only the messages
+that come from then on.
+
+In Advanced, **Load older messages** at the top of a chat asks your phone for up
+to 50 messages from before the oldest one that Seira has. Your phone must be on
+and have internet. If it does not answer, choose **Try again**. Older messages do
+not make a bot answer and do not count as unread. If the phone sends one, the chat is
+not a new chat any more for a bot that takes new chats only.
+
+After you write in a chat from your phone, bots stay quiet there for 30 minutes. A
+banner in the chat says until when. **Let bots answer now** ends the quiet time, and a bot
+gets the last message that nobody answered yet. **Hand to…** gives the chat to
+another bot or department that answers it, and does not end the quiet time.
+**Unsend** deletes a message of a bot for everyone, while WhatsApp still allows it.
+
 ## Who can use the preview
 
 You need access to WhatsApp Agents in your WhatsApp account. You must create

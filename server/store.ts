@@ -34,7 +34,7 @@ import type {
   TaskClosedBy, TaskOpenedBy, TaskUsage, WireBot, WireGroup,
   WireMessage, WireTask, BotProject as BotProjectRecord,
 } from "../shared/wire.ts";
-import { movesThreadToTop } from "../shared/wire.ts";
+import { movesThreadToTop, type RoomMentionGroup } from "../shared/wire.ts";
 import { parseConnectorTools } from "./connector-tools.ts"; import { retireBoatFromBotsAtBoot } from "./boat-retirement.ts"; import { recoverThreadGrantsOnce, rewriteGrantLists, type GrantRewrite } from "./always-allow.ts";
 import { sameModelSelection } from "../shared/thread-model.ts";
 import { initialGreetingMessage } from "./initial-greeting.ts"; import { createDefaultBot, defaultBotRefusal, type DefaultBotIntro } from "./default-bot.ts";
@@ -88,6 +88,7 @@ export interface TaskRecord extends Omit<WireTask, TaskWireDerivedKeys> {
   surfaceSource?: "user" | "auto";
   /** Epoch ms a person last wrote here: never a teammate, routine, webhook, the bot itself or a Slack relay. */
   askedAt?: number;
+  /** The approval level that a Chief's hand-off put here (host/delegated-level.ts); any other change of the level clears it. */ handedLevel?: ApprovalMode;
   imported?: ImportedThreadMark;
   /** Epoch ms when the removal of this trashed thread began; a later sweep finishes a removal that a stop cut short. */
   purgingAt?: number;
@@ -101,7 +102,7 @@ export interface TaskRecord extends Omit<WireTask, TaskWireDerivedKeys> {
   keptSince?: number;
 }
 
-export type TaskWirePrivateKeys = "resumeCursors" | "lastInstanceId" | "handedMessages" | "appliedCompactionId" | "contextFloor" | "lastContextModel" | "surfaceSource" | "askedAt" | "imported" | "purgingAt" | "purgeUploads" | "purgeSessions" | "purgeFiles" | "keptSince";
+export type TaskWirePrivateKeys = "resumeCursors" | "lastInstanceId" | "handedMessages" | "appliedCompactionId" | "contextFloor" | "lastContextModel" | "surfaceSource" | "askedAt" | "handedLevel" | "imported" | "purgingAt" | "purgeUploads" | "purgeSessions" | "purgeFiles" | "keptSince";
 export type TaskWireDerivedKeys = "surfaceAuto" | "followsBotModel";
 export type TaskWireProjection = Pick<TaskRecord, Exclude<keyof TaskRecord, TaskWirePrivateKeys>> & Pick<WireTask, TaskWireDerivedKeys>;
 type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
@@ -113,15 +114,15 @@ export const taskWireProjectionIsExact: TaskWireProjectionIsExact = true;
 export function toWireTask(task: TaskRecord, botModel: ModelSelection): WireTask {
   const { resumeCursors: _resumeCursors, lastInstanceId: _lastInstanceId, handedMessages: _handedMessages,
     appliedCompactionId: _appliedCompactionId, contextFloor: _contextFloor, lastContextModel: _lastContextModel,
-    surfaceSource, askedAt: _askedAt, imported: _imported, purgingAt: _purgingAt, purgeUploads: _purgeUploads, purgeSessions: _purgeSessions, purgeFiles: _purgeFiles, keptSince: _keptSince, ...stored } = task;
+    surfaceSource, askedAt: _askedAt, handedLevel: _handedLevel, imported: _imported, purgingAt: _purgingAt, purgeUploads: _purgeUploads, purgeSessions: _purgeSessions, purgeFiles: _purgeFiles, keptSince: _keptSince, ...stored } = task;
   const wire: WireTask = { ...stored, modelSelection: structuredClone(task.modelSelection ?? botModel), followsBotModel: task.modelSelection === undefined };
   return surfaceSource === "auto" && wire.surface !== undefined ? { ...wire, surfaceAuto: true } : wire;
 }
 
-const ASK_NOW = { approvalMode: "ask" as const, autoApprove: false, alwaysAllow: [] as string[] };
+const ASK_NOW = { approvalMode: "ask" as const, autoApprove: false, alwaysAllow: [] as string[], handedLevel: undefined };
 
 const TASK_PATCH_FIELDS = [
-  "title", "projectId", "modelSelection", "aiPool", "approvalMode", "autoApprove", "alwaysAllow",
+  "title", "projectId", "modelSelection", "aiPool", "approvalMode", "handedLevel", "autoApprove", "alwaysAllow",
   "unread", "lastReadMessageId", "rewound", "archivedAt", "pinned", "pinnedMessageId", "resumeCursors", "lastInstanceId", "cwd",
   "routineRunId", "surface", "surfaceSource", "snoozedUntil", "link", "linkAuto", "appliedCompactionId", "contextFloor", "lastContextModel", "usage", "setupRequest", "botApi", "botApiAsOwner", "whatsapp", "outside", "tracked", "untrackedAt",
 ] as const satisfies readonly (keyof TaskRecord)[];
@@ -230,10 +231,10 @@ export function roomResponders<T extends { id: string; name: string; section?: s
   text: string,
   members: T[],
   defaultResponder: GroupDefaultResponder,
-  picked: readonly string[] = [],
+  picked: readonly string[] = [], groups: readonly RoomMentionGroup[] = [],
 ): T[] {
   const available = members.filter((member) => !member.hidden);
-  const { bots, ambiguous, departmentMembers, wholeRoom } = resolveRoomMentions(text, available, picked);
+  const { bots, ambiguous, departmentMembers, wholeRoom } = resolveRoomMentions(text, available, picked, groups);
   if (wholeRoom) return available;
   const mentioned = [...new Set([...bots.filter((bot) => !ambiguous.some((sharing) => sharing.includes(bot))), ...departmentMembers])];
   if (mentioned.length) return mentioned;
@@ -249,8 +250,8 @@ export function roomResponders<T extends { id: string; name: string; section?: s
   return [];
 }
 
-export function pruneRoomHolds(group: Pick<GroupRecord, "memberIds" | "holds" | "heldMessages">): void {
-  for (const key of ["holds", "heldMessages"] as const) {
+/** Drops what a room keeps about bots that left it: their holds, and their places in its named groups. */ export function pruneRoomHolds(group: Pick<GroupRecord, "memberIds" | "holds" | "heldMessages" | "mentionGroups">): void {
+  if (group.mentionGroups) group.mentionGroups = group.mentionGroups.map((one) => ({ ...one, memberIds: one.memberIds.filter((id) => group.memberIds.includes(id)) })); for (const key of ["holds", "heldMessages"] as const) {
     const map = group[key];
     if (!map) continue;
     const kept = Object.fromEntries(Object.entries(map).filter(([botId]) => group.memberIds.includes(botId)));
@@ -434,10 +435,10 @@ export class Store {
       const normalized = normalizeGroupDefaultResponder(g.defaultResponder, g.memberIds, Boolean(g.dm));
       if (JSON.stringify(normalized) !== JSON.stringify(g.defaultResponder)) groupsMigrated = true;
       g.defaultResponder = normalized;
-      if (g.holds !== undefined || g.heldMessages !== undefined) {
-        const before = JSON.stringify([g.holds, g.heldMessages]);
+      if (g.holds !== undefined || g.heldMessages !== undefined || g.mentionGroups !== undefined) {
+        const before = JSON.stringify([g.holds, g.heldMessages, g.mentionGroups]);
         pruneRoomHolds(g);
-        if (JSON.stringify([g.holds, g.heldMessages]) !== before) groupsMigrated = true;
+        if (JSON.stringify([g.holds, g.heldMessages, g.mentionGroups]) !== before) groupsMigrated = true;
       }
       if (g.dm) {
         if (g.tasks !== undefined) {
@@ -833,7 +834,7 @@ export class Store {
     );
   }
 
-  patchGroup(id: string, patch: Partial<Pick<GroupRecord, "name" | "memberIds" | "defaultResponder" | "bulletin" | "description" | "avatarUrl" | "unread" | "lastReadMessageId" | "busyBotId" | "cwd" | "pinnedMessageId" | "section" | "setupCompletedAt" | "setupSkippedAt" | "audienceFloor" | "installedPackage" | "turnTimeoutMinutes" | "turnsPerMember" | "holds" | "heldMessages">>): GroupRecord | null {
+  patchGroup(id: string, patch: Partial<Pick<GroupRecord, "name" | "memberIds" | "defaultResponder" | "bulletin" | "description" | "avatarUrl" | "unread" | "lastReadMessageId" | "busyBotId" | "cwd" | "pinnedMessageId" | "section" | "setupCompletedAt" | "setupSkippedAt" | "audienceFloor" | "installedPackage" | "turnTimeoutMinutes" | "turnsPerMember" | "mentionGroups" | "holds" | "heldMessages">>): GroupRecord | null {
     const group = this.group(id);
     if (!group) return null;
     if (Object.prototype.hasOwnProperty.call(patch, "section")) {
@@ -1449,7 +1450,7 @@ export class Store {
     this.legacyActivities.delete(id);
     const rooms = this.groups.filter((g) => !g.dm && g.memberIds.includes(id));
     for (const g of rooms) {
-      g.memberIds = g.memberIds.filter((member) => member !== id);
+      g.memberIds = g.memberIds.filter((member) => member !== id); pruneRoomHolds(g);
       if (g.busyBotId === id) { g.busyBotId = null; delete g.turnStartedAt; }
       g.defaultResponder = normalizeGroupDefaultResponder(g.defaultResponder, g.memberIds, false);
     }
@@ -2035,7 +2036,7 @@ export class Store {
     const bot = this.own(botId);
     const task = this.taskByThread(botId, threadId);
     if (!bot || !task) return null;
-    if (patch.projectId !== undefined && !this.project(botId, patch.projectId)) return null;
+    if (patch.projectId !== undefined && !this.project(botId, patch.projectId)) return null; if (Object.hasOwn(patch, "approvalMode") && !Object.hasOwn(patch, "handedLevel")) patch = { ...patch, handedLevel: undefined };
     const revocation = keptRevocation(threadApproval(task, bot), threadApproval({ ...task, ...patch }, bot), patch);
     const takenBack = (["unread", "archivedAt", "snoozedUntil", "pinned"] as const).some((key) => key in patch && !patch[key] && task[key] !== undefined && task[key] !== false);
     this.commitBotChange(bot, "the thread change", () => {
@@ -2122,7 +2123,7 @@ export class Store {
     const bot = this.own(botId);
     if (!bot) return null;
     const patch = { approvalMode: mode, autoApprove: mode === "auto" }; // saved grants stay through Full access, unused there, so a later Ask keeps them
-    const tasks = (bot.tasks ?? []).map(task => ({ ...task, ...patch }));
+    const tasks = (bot.tasks ?? []).map(task => ({ ...task, ...patch, handedLevel: undefined }));
     const next = { ...bot, ...patch, approvalGrant: undefined, tasks };
     this.saveBots(this.bots.map(candidate => candidate === bot ? next : candidate));
     bot.tasks?.forEach((task, index) => Object.assign(task, tasks[index]));

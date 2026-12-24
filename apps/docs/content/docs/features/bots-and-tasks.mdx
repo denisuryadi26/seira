@@ -32,8 +32,14 @@ To mark a thread as work yourself, open its **•••** menu and choose **Trac
 A tracked thread of a bot has a card on the **Board**:
 
 - **Working** while the bot works, waits for another bot, or rests for less than three days after the last message.
-- **Needs you** while it waits for you. A thread that waits for you is there even when it is not tracked.
+- **Needs you** while it waits for you. A thread that waits for you is there even when it is not tracked. A tracked thread with no progress for 24 hours is there too, and counts in the Inbox number, until it moves again or you move its card to **Done**. A wait for a page, a file or a program counts as progress while the bot can still check it.
 - **Done** when the bot closed it, or after three days without a message, unless the bot still waits for a page, a file or a program. A new message brings the card back to **Working**. A card leaves **Done** after seven days.
+
+The card shows the bot's latest words since you last wrote, in at most two lines. A thread that is not tracked but waits for you has a card with a dashed border that says **Not tracked · here until you answer**. The card goes away when the thread no longer waits for you.
+
+When bots hand work to each other for one goal, the Board shows one card for the goal, with a row for each part. The top of the card says how many parts are done and how many need you, for example **2 of 3 done · 1 needs you**. The card is in the column of its most urgent part: **Needs you**, then **Working**, **To do** and **Done**. Each row shows the bot, how the part stands, and its question, its problem or what it is about. Select a row to open that part, answer it, or move it to **Done**. After four rows, the card folds the rest under **Show more**. The **By bot** view lists each part under the bot that does it.
+
+When everything is finished, **Needs you** says that nothing needs you, and how many things finished today. A Board with no work yet says that work shows up there when a bot starts it.
 
 Other threads have no card. The tracked threads of a group have no card yet.
 
@@ -90,11 +96,13 @@ Groups are the conversations previously called channels or rooms. They let multi
 
 To reach every bot in a group at once, write **@room** (or **@everyone** or **@all**); the @ list offers it first, with the number of bots it reaches. An archived bot is left out, and a bot whose name starts with the tag (such as "All Hands") is tagged instead. To reach one department, write its name, such as **@Operations**: it reaches the bots of that department who are in the group, and the @ list shows how many. A department named like a bot in the group, or like @room, @all, @everyone, @you or @devs, is not a tag. In the composer and in sent messages, each group mention shows a chip with how many bots it reaches; hover or focus the chip to see who is included.
 
+To reach a choice of your own, name a group. Open the group chat's settings, choose **@ groups**, then **New group**, type a name such as "Reviewers" and pick bots from the chat. **@Reviewers** then reaches those bots, in the @ list, the chip, the skip notice and the question below the same way as a department. A group belongs to one group chat. It can't have the name of a bot in that chat, a department, another group there, or @room, @all, @everyone, @you or @devs. A bot that leaves the chat leaves its groups, and the tag of a group with no active bot is read as plain text. If a bot or a department later takes the name of a group, the name means that bot or department until you rename the group. On a server that several people use, admins make and change groups. You can't make a group in the phone app, but a message from the phone that names one reaches its bots.
+
 When a group mention skips a bot, a short notice in the group names the bot and says why: it is archived, it is paused, or you stopped it in this group. The bots do not read the notice.
 
 When these tags would wake more than five bots, Seira asks before it sends your message. **Cancel** keeps your draft as it was. Bots that are archived, stopped or paused do not count. A goal, a voice call, the Inbox and the phone app do not ask. When a bot's reply contains such a tag, it wakes at most five more bots for each message of yours, in the order of the group's members, and a line in the chat names the bots it left out. A bot that a reply mentions by its own name always gets the message.
 
-To pause one bot without stopping the group, write **stop @Bot** (or *halt* / *pause* next to its name), or press **Stop Bot** under the bot that is working. A held bot's running turn ends, and it is skipped by @mentions, the lead, Everyone and Auto until you address it again (**@Bot …**), say **resume**, or press **Resume**. **@everyone stop** and **@everyone resume** act on the whole group. Messages addressed to a held bot are shown to it when it comes back. Holds are kept across restarts.
+To pause one bot without stopping the group, write **stop @Bot** (or *halt* / *pause* next to its name), or press **Stop Bot** under the bot that is working. A held bot's running turn ends, and it is skipped by @mentions, the lead, Everyone and Auto until you address it again (**@Bot …**), say **resume**, or press **Resume**. **@everyone stop** and **@everyone resume** act on the whole group. **stop @Operations** or **stop @Reviewers** stops the bots of that department or named group; to bring them back, address each by its own name or say **resume**. Messages addressed to a held bot are shown to it when it comes back. Holds are kept across restarts.
 
 In a group, each bot's reply is its final message. The notes it writes while working fold into a **Worked for…** row above that reply, and teammates read only the reply. If a bot finishes without a final message, the group shows **finished without a summary** and asks it once for a short result.
 
@@ -113,13 +121,27 @@ Delegation asks another bot to handle a bounded subtask. The delegated task keep
 A bot can also split one job into 1 to 5 helper tasks that run beside its chat, each on a model you allowed. First [choose the models](#choose-the-models-for-helper-tasks), then ask for it, for example: "Have two helpers review this change, one on each model." The bot shows the plan as a card in the chat. Nothing runs until you approve it.
 
 - The card shows each task with its AI provider and model, the files it may read or change, and the tasks it waits for. Open **Instructions** to read all that the helper gets. When the bot's first choice of model could not be used, the card says why. A helper may also search the web, if its AI provider can.
-- A task that changes files works on a copy of the chat's folder. The tasks that wait for it can read the changed copy, but your own files stay as they are and the copy is removed at the end. Only the results in the chat remain, so ask for the changes in the result, or have the bot itself make them afterwards.
+- A task that changes files works on a copy of the chat's folder. The tasks that wait for it can read the changed copy, but your own files stay as they are until you [bring the changes in](#bring-the-changes-of-a-helper-task-into-your-folder).
 - Select **Approve and run** to start, or **Don't run** to withdraw the plan. If you want something else, tell the bot: its new plan takes the place of the one that waits.
 - An approval covers only the plan on the card. If the plan or the account of an AI provider changed since then, nothing starts and the card says so.
 - While the tasks run, the card shows the state of each one. You can stop one task or all of them, and go on using the chat.
+- To add something to a task that works, select **Write to it**, type, and send it with your send key. The helper gets it while it works, and the model, the files and the time stay as you approved them. When the AI provider takes no messages while it works, the card says so. A message is not sent once a spending limit is reached, and you can always stop the task. The words show on the card for everyone who sees the chat.
+- To go on from a task that is done, select **Follow up** and say what should happen next. This makes a new plan in the chat, which waits for your approval like any other. A new helper gets your words with the instructions and the result of the earlier task. It uses the same model and account, and you can give it less file access but never more. A task that changes files starts again from a new copy of the chat's folder. If the new helper needs the changes of the earlier task, bring them in first.
 - At the end, **Open results** goes to the one message with all results. When a task fails, the results of the others stay, and the card says why a later task did not start.
 
-Only the person whose chat it is can approve, and only that person or an admin can stop the tasks. A bot proposes helper tasks only in its own chat with a person, not in a group, an automation or a chat that holds work from outside. The phone apps for Android and iOS show the plan as a line of text for now: approve it in Seira on a computer or in a browser.
+#### Bring the changes of a helper task into your folder
+
+When all tasks are over, the card lists the files that each task changed. For each task, select **Bring into the folder** to write its changes into the chat's folder, or **Discard changes** to remove them. A bot can't do this for you.
+
+- Seira never overwrites a file that changed in your folder since the copy was made. It then changes nothing at all, and the card names the files. You can still ask the bot to make those changes, or discard them.
+- Some files are never brought in, and the card names them before and after you decide: links, files and folders whose name starts with `.git`, names that don't work on every computer, and the project places where the built-in AI engines take programs and instructions from, such as `.mcp.json`, `.claude` and `.codex`. Instruction files such as `AGENTS.md` are brought in, and so are the settings of a custom engine that you added yourself: look at those first.
+- The card also names each file that the task turned into a program. Look at those before you bring them in.
+- Files that the folder's `.gitignore` covers are left out. The card says how many there were.
+- When Seira stops while it brings changes in, it puts your files back at the next start, and the changes wait again. If you changed one of those files meanwhile, Seira leaves it as it is, names it on the card and keeps your earlier version in `subagent-groups/saved` in its data folder. Whoever runs the server can open it there. Seira never empties that folder, also when you delete the chat, and it is in no backup.
+- The changes are kept for 7 days, also when Seira restarts. They go away sooner when you delete the chat. A task that changed more than 1,000 files or 100 MB keeps only its result, and so does one that finds no room because 1 GB of changes waits already.
+- Only the person who approved the tasks can bring in or discard their changes. If the chat works in another folder by then, nothing is written.
+
+Only the person whose chat it is can approve. Only the person who approved can write to the tasks and follow up on them, and that person or an admin can stop them. A bot proposes helper tasks only in its own chat with a person, not in a group, an automation or a chat that holds work from outside. The phone apps for Android and iOS show the plan as a line of text for now: approve it in Seira on a computer or in a browser.
 
 On a server you host yourself, start it with `SEIRA_SUBAGENT_GROUPS=0` to turn helper tasks off for everyone.
 

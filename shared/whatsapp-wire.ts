@@ -91,9 +91,11 @@ const media = z.strictObject({
  *
  * `sender` is that author, also when an admin of a group deletes the message. `sender_alt` is the other address of the
  * same person, when the child knows it: a person has a phone-number address and a LID, and WhatsApp uses either one.
+ * `chat_alt` is on messages of the number itself in a direct chat: the other address of the person who gets the message.
  */
 const message = z.strictObject({
   chat: jid,
+  chat_alt: person.optional(),
   id: messageId,
   sender: person,
   sender_alt: person.optional(),
@@ -114,6 +116,16 @@ export const WA_RESULT_ERRORS = ["not_linked", "not_found", "invalid", "rejected
 // ---- Commands: server to child ----
 
 /**
+ * Every number that the server has. It is the first command after `hello`, and it comes again after each change. The
+ * child connects only these numbers, each one as soon as it is linked, and it ends the connection of every other one.
+ * Before the first list it connects none. No message is lost: WhatsApp keeps what comes for a number without a
+ * connection. The child keeps the keys of a number that is not in the list, and only `logout` deletes them. A number that
+ * is being linked is in the list before its `link_qr` or `link_code`. A number in the list that is not linked gets the
+ * status `logged_out`.
+ */
+const numbers = z.strictObject({ type: z.literal("numbers"), numbers: z.array(opaqueId) });
+
+/**
  * Start pairing a number with a QR code. The child answers with `qr` events (same `id`), then one
  * `result` when the number is linked or the attempt ends.
  */
@@ -129,7 +141,9 @@ const linkCode = z.strictObject({
 
 /**
  * Send one message. At least one of `text` and `media` is required. `media.path` is a file that the
- * server owns. `quoted_sender` is the author of the message `quoted`, and the two go together. The
+ * server owns. `quoted_sender` is the author of the message `quoted`, and the two go together.
+ * `message` is the id that the new message gets; without it the child chooses one. WhatsApp can send the
+ * message back before the `result`, so a server that must know its own message chooses the id. The
  * child answers with one `result`; `result.message` is the new message id.
  */
 const send = z
@@ -138,6 +152,7 @@ const send = z
     id: opaqueId,
     number: opaqueId,
     chat: jid,
+    message: messageId.optional(),
     text: text.min(1).optional(),
     quoted: messageId.optional(),
     quoted_sender: jid.optional(),
@@ -207,7 +222,7 @@ const stored = z.strictObject({
 });
 
 /** Every frame that the server may send. */
-export const waCommandSchema = z.discriminatedUnion("type", [linkQr, linkCode, send, revoke, typing, historyRequest, download, logout, shutdown, stored]);
+export const waCommandSchema = z.discriminatedUnion("type", [numbers, linkQr, linkCode, send, revoke, typing, historyRequest, download, logout, shutdown, stored]);
 
 // ---- Events: child to server ----
 
@@ -288,7 +303,8 @@ const receipt = z.strictObject({
 });
 
 /**
- * A batch of older messages. `id` repeats the `history_request` it answers, when there is one. The
+ * A batch of older messages. `id` repeats the `history_request` it answers, when there is one. The answer to a request
+ * that the child no longer knows has an `id` that no request has. The
  * server answers with `stored`. `last` is true on the final batch of one import or request.
  */
 const history = z.strictObject({
@@ -407,6 +423,11 @@ export type WaFrameError = "too_large" | "invalid_json" | "invalid_fields";
 export type WaParsed<T> = { ok: true; value: T } | { ok: false; error: WaFrameError };
 
 const encoder = new TextEncoder();
+
+/** If a frame can name this number. The child never had a number that no frame can name. */
+export function isWaNumberId(id: string): boolean {
+  return opaqueId.safeParse(id).success;
+}
 
 function frameBytes(frame: string): number {
   return encoder.encode(frame).length;

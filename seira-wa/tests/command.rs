@@ -29,7 +29,29 @@ fn sent_text(json_string: &str) -> String {
 }
 
 #[test]
+fn refuses_a_wrong_list_of_numbers() {
+    for numbers in [
+        "",
+        r#","numbers":null"#,
+        r#","numbers":"n1""#,
+        r#","numbers":["1@lid"]"#,
+    ] {
+        refuses(&format!(r#"{{"type":"numbers"{numbers}}}"#));
+    }
+}
+
+#[test]
 fn reads_every_command() {
+    let Command::Numbers(command) = parse(r#"{"type":"numbers","numbers":["n1","n-2"]}"#) else {
+        panic!("not numbers");
+    };
+    let numbers: Vec<_> = command
+        .numbers
+        .iter()
+        .map(|number| number.as_str())
+        .collect();
+    assert_eq!(numbers, ["n1", "n-2"]);
+
     let Command::LinkQr(command) = parse(r#"{"type":"link_qr","id":"r1","number":"n1"}"#) else {
         panic!("not link_qr");
     };
@@ -51,7 +73,12 @@ fn reads_every_command() {
     assert_eq!(command.text.unwrap().as_str(), "hi");
     assert_eq!(command.quoted.unwrap().as_str(), "ABC.1");
     assert_eq!(command.quoted_sender.unwrap().as_str(), "1@lid");
-    assert!(command.media.is_none());
+    assert!(command.media.is_none() && command.message.is_none());
+
+    let Command::Send(command) = parse(&send(r#","text":"hi","message":"3EB0AB12""#)) else {
+        panic!("not send");
+    };
+    assert_eq!(command.message.unwrap().as_str(), "3EB0AB12");
 
     let Command::Revoke(command) =
         parse(r#"{"type":"revoke","id":"r1","number":"n1","chat":"1:2@g.us","message":"ABC"}"#)
@@ -184,6 +211,8 @@ fn refuses_a_wrong_type_or_shape() {
         r#","text":7"#,
         r#","text":["hi"]"#,
         r#","text":"hi","quoted":null"#,
+        r#","text":"hi","message":null"#,
+        r#","text":"hi","message":"no id""#,
         r#","text":"hi","quoted":"ABC""#,
         r#","text":"hi","quoted_sender":"1@lid""#,
         r#","text":"hi","quoted":"ABC","quoted_sender":"me""#,

@@ -1,4 +1,7 @@
-import type { WhatsAppChatHandler, WhatsAppChatView, WhatsAppMessageView } from "../../shared/whatsapp-chats";
+import { useCallback, useMemo, useState } from "react";
+
+import type { WhatsAppChatActions, WhatsAppChatsControls } from "./whatsapp-chats";
+import { handedTo, unsentMessage, withoutQuiet, type WhatsAppChatHandler, type WhatsAppChatView, type WhatsAppMessageView } from "../../shared/whatsapp-chats";
 
 const MINUTE = 60_000;
 const NOW = Date.now();
@@ -9,14 +12,14 @@ const rhea: WhatsAppChatHandler = { id: "h2", name: "Rhea", kind: "bot" };
 const seira: WhatsAppChatHandler = { id: "h3", name: "Seira", kind: "bot" };
 const kiri: WhatsAppChatHandler = { id: "h4", name: "Kiri", kind: "bot" };
 
-/** Made-up chats for the preview. Nothing here is a real chat, a real person or a real number. */
+/** Made-up chats for the tests. Nothing here is a real chat, a real person or a real number. */
 export const WHATSAPP_CHATS_FIXTURE: readonly WhatsAppChatView[] = [
   { id: "c1", numberId: "n1", kind: "direct", name: "Ines", preview: "Is my order still on the way?", at: ago(4), unread: 2, waiting: true, private: false, handledBy: service },
   { id: "c2", numberId: "n1", kind: "direct", name: "Noor", preview: "Thanks, that works.", at: ago(38), unread: 0, waiting: false, private: false, handledBy: rhea, quietUntil: NOW + 22 * MINUTE },
   { id: "c3", numberId: "n1", kind: "direct", name: "Dana", at: ago(95), unread: 1, waiting: false, private: true },
   { id: "c4", numberId: "n1", kind: "group", name: "Neighbourhood buyers", preview: "Tomas: Who has the new price list?", at: ago(150), unread: 5, waiting: false, private: false, handledBy: service },
-  { id: "c5", numberId: "n1", kind: "group", name: "Market square · News", preview: "Posted: stalls open at nine", at: ago(240), unread: 0, waiting: false, private: false, handledBy: seira, community: "Market square" },
-  { id: "c6", numberId: "n1", kind: "group", name: "Market square · Stalls", preview: "Amira: I can take the corner spot", at: ago(300), unread: 3, waiting: true, private: false, handledBy: rhea, community: "Market square" },
+  { id: "c5", numberId: "n1", kind: "group", name: "Market square · News", preview: "Posted: stalls open at nine", at: ago(240), unread: 0, waiting: false, private: false, handledBy: seira, community: { id: "k1", name: "Market square" } },
+  { id: "c6", numberId: "n1", kind: "group", name: "Market square · Stalls", preview: "Amira: I can take the corner spot", at: ago(300), unread: 3, waiting: true, private: false, handledBy: rhea, community: { id: "k1", name: "Market square" } },
   { id: "c7", numberId: "n1", kind: "channel", name: "Shop news", preview: "New arrivals this week", at: ago(60 * 26), unread: 0, waiting: false, private: false, handledBy: seira },
   { id: "c8", numberId: "n2", kind: "direct", name: "Pavel", preview: "Can you send the quote again?", at: ago(12), unread: 1, waiting: true, private: false, handledBy: kiri },
   { id: "c9", numberId: "n2", kind: "direct", name: "Leila", preview: "Great, see you Monday.", at: ago(60 * 5), unread: 0, waiting: false, private: false, handledBy: kiri },
@@ -55,3 +58,24 @@ const MESSAGES: Readonly<Record<string, readonly WhatsAppMessageView[]>> = {
 export function whatsappMessagesFixture(chatId: string): readonly WhatsAppMessageView[] {
   return MESSAGES[chatId] ?? [];
 }
+
+/** Made-up chats that an action changes. */
+export function useWhatsAppChatsFixture(): WhatsAppChatsControls & { actions: WhatsAppChatActions } {
+  const [chats, setChats] = useState<readonly WhatsAppChatView[]>(WHATSAPP_CHATS_FIXTURE);
+  const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
+  const actions = useMemo<WhatsAppChatActions>(() => ({
+    letBotsAnswer: async (chatId) => (setChats((list) => withoutQuiet(list, chatId)), null),
+    handTo: async (chatId, handler) => (setChats((list) => handedTo(list, chatId, handler)), null),
+    unsend: async (_chatId, messageId) => (setUnsent((ids) => new Set(ids).add(messageId)), null),
+  }), []);
+  const messages = useCallback(
+    (chatId: string) => whatsappMessagesFixture(chatId).map((message) => (unsent.has(message.id) ? unsentMessage(message) : message)),
+    [unsent],
+  );
+  return { ...WHATSAPP_CHATS_AT_REST, chats, messages, actions };
+}
+
+/** Everything was read, and there is no more. */
+export const WHATSAPP_CHATS_AT_REST: Omit<WhatsAppChatsControls, "chats" | "messages"> = {
+  loading: false, failed: false, moreChats: false, opened: null, gone: false, moreMessages: false, look: () => {}, showMore: () => {}, keepPrivate: async () => true,
+};

@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import type { BeginTurnRequest, Coordinator, CoordinatorHost, CoordinatorOptions, HandoffLimit, HandoffOptions, HandoffView, HostTurnResult, LiveHandoffEdge, RoomAddress } from "./coordinator.ts";
 import type { WorkOrigin } from "./peer-provenance.ts";
+import { messageWords } from "./thread-title.ts";
 import { composeEnvelope, composeQuestion, composeReport, composeResume, composeRootTurn, continuationLine, envelopeNote } from "./runtime/envelope.ts";
 import { handoffLimits } from "./runtime/handoff-limits.ts";
 import { Runtime } from "./runtime/runtime.ts";
@@ -12,6 +13,7 @@ import { noQuestion, personOnly, requesterDecides, withDefault } from "./runtime
 import { isStatusOnly, mayBeStatusOnly, statusReplyPrompt } from "./runtime/status-reply.ts";
 import { answersSender, childrenSince, clip, isTerminal, ownThread, path } from "./runtime/tree.ts";
 import type { Answerer, Assignee, Assignment, EndResult, Origin, Owner, Reply, Requester, RunInput, RunResult, StatusView, TurnRunner } from "./runtime/types.ts";
+import { isBlocked, waitsNow } from "./runtime/waits-for.ts";
 import { sameRequest } from "./same-request.ts";
 
 const NOT_RUNNING = "The originating room task is no longer running";
@@ -28,6 +30,7 @@ const NO_TURN = "The requesting turn has no root (no turn)";
 const STOPPED_BY_USER = "Stopped by user";
 /** How long a person's stop holds against the same request coming back. */
 const STOP_MEMORY_MS = 24 * 60 * 60_000;
+const CLOSED_BY_PERSON = "The person closed it before it started";
 const STOPPED_AGAIN = "The person stopped this teammate's work on this request. It isn't handed out again until the person asks again: tell them what you still wanted done, and don't send it another way.";
 /** The person's request a tree traces to, as one key: their own words, harness-quoted. Empty when no person's line started it. */
 const requestKey = (root: Assignment): string => root.origin.kind === "person" ? (root.origin.quote ?? "").replace(/\s+/g, " ").trim().toLowerCase() : "";
@@ -91,6 +94,9 @@ export function needsInputQuestion(text: string): string | undefined {
   return question && !noQuestion(question) ? question : undefined;
 }
 
+/** Enough for a title. */
+const ASKED_MAX = 500;
+
 export function view(a: Assignment, parent?: Assignment): HandoffView {
   const groupId = a.assignee.destination.groupId;
   const status: HandoffView["status"] = hostFirstTurn(a) ? "source" : a.status === "needs_input" ? "waiting" : a.status;
@@ -109,7 +115,10 @@ export function view(a: Assignment, parent?: Assignment): HandoffView {
   if (a.carrying !== undefined) node.carrying = a.carrying;
   if (a.cards !== undefined) node.cards = a.cards;
   if (a.continuation !== undefined) node.continuation = { ...a.continuation };
+  if (a.asked !== undefined) node.asked = a.asked;
   if (a.goalRunId !== undefined) node.goalRunId = a.goalRunId;
+  if (waitsNow(a) || isBlocked(a)) node.waitsFor = [...a.waitsFor!];
+  if (isBlocked(a)) node.blocked = true;
   if (a.requestThread !== undefined) node.requestThread = { ...a.requestThread };
   if (a.parentId !== undefined) node.parentId = a.parentId;
   if (groupId !== undefined) node.groupId = groupId;
@@ -263,6 +272,18 @@ export class RuntimeCoordinator implements Coordinator {
     return this.store.children(id).map(child => view(child, parent));
   }
 
+  goal(rootId: string): HandoffView[] {
+    this.ready();
+    const root = this.store.get(rootId);
+    if (!root) return [];
+    const { threadId } = root.assignee.destination;
+    const roots = root.goalRunId === undefined ? [root]
+      : this.store.all({ assigneeThreadId: threadId }).filter(a => !a.parentId && a.goalRunId === root.goalRunId);
+    const rows = roots.flatMap(one => this.store.all({ rootId: one.id }));
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return rows.map(row => view(row, row.parentId ? byId.get(row.parentId) : undefined));
+  }
+
   enqueue(source: RoomAddress, generation: string, parentId: string | undefined, target: RoomAddress, text: string,
     options: HandoffOptions = {}): { node: HandoffView; duplicate: boolean } {
     this.ready();
@@ -309,6 +330,7 @@ export class RuntimeCoordinator implements Coordinator {
       ...(level.driverKind !== undefined ? { driverKind: level.driverKind } : {}),
       ...(target.groupId && requestBatchKey ? { batchKey: requestBatchKey } : {}),
       ...(fanOut ? { fanOut } : {}),
+      ...(options.waitsFor?.length ? { waitsFor: options.waitsFor } : {}),
     });
     if (!result.ok) {
       if (result.outcome === "budget") throw new Error(TOTAL_BUDGET.test(result.reason) ? totalRefusal(this.runtime.limits.totalExecutions) : budgetRefusal(this.runtime.limits.requests));
@@ -373,6 +395,7 @@ export class RuntimeCoordinator implements Coordinator {
     const existing = this.store.get(req.id);
     if (existing) return this.project(existing);
     const { address, opener } = req;
+    const asked = messageWords((req.asked ?? "").slice(0, BRIEF_MAX)).slice(0, ASKED_MAX);
     const row = this.runtime.begin({
       id: req.id,
       origin: opener?.origin ?? runtimeOrigin(req.origin, address),
@@ -382,6 +405,7 @@ export class RuntimeCoordinator implements Coordinator {
       assignee: { botId: address.botId, destination: { kind: address.groupId ? "room_thread" : "standing_thread", threadId: address.threadId,
         ...(address.groupId ? { groupId: address.groupId } : {}) } },
       brief: req.brief.slice(0, BRIEF_MAX),
+      ...(asked ? { asked } : {}),
       level: req.level,
       ...(opener?.requester.kind === "external_runtime" ? { reply: "poll" as const } : {}),
       ...(req.goalRunId ? { goalRunId: req.goalRunId } : {}),
@@ -421,6 +445,21 @@ export class RuntimeCoordinator implements Coordinator {
   parkedFor(botId: string): HandoffView[] {
     this.ready();
     return this.live().filter(n => n.status === "needs_input" && n.assignee.botId === botId).map(n => this.project(n));
+  }
+
+  startBlocked(id: string): boolean {
+    this.ready();
+    const a = this.store.get(id);
+    return a !== undefined && isBlocked(a) && this.runtime.answer(id, undefined);
+  }
+
+  closeBlocked(id: string): void {
+    this.ready();
+    const a = this.store.get(id);
+    const root = a && isBlocked(a) ? this.store.get(a.rootId) : undefined;
+    if (!a || !root) return;
+    this.stopFor(CLOSED_BY_PERSON, () => this.runtime.cancel(id, CLOSED_BY_PERSON, "stopped"));
+    this.rememberStop(root, [a]);
   }
 
   answerRoot(id: string, text: string): boolean {
@@ -605,7 +644,7 @@ export class RuntimeCoordinator implements Coordinator {
 
   answer(threadId: string, text: string): boolean {
     this.ready();
-    const parked = this.live().find(n => n.parentId !== undefined && n.status === "needs_input" && !(n.cards && n.cards.length > 0) &&
+    const parked = this.live().find(n => n.parentId !== undefined && n.status === "needs_input" && !isBlocked(n) && !(n.cards && n.cards.length > 0) &&
       n.assignee.destination.threadId === threadId);
     return parked ? this.runtime.answer(parked.id, text) : false;
   }
@@ -623,6 +662,16 @@ export class RuntimeCoordinator implements Coordinator {
         const node = this.project(a);
         return host.busy(node) ? host.holdReason?.(node) ?? false : true;
       },
+      startLate: (a, parent) => {
+        const limited = this.handoffLimit?.refusal(a.assignee.botId, () => this.live().filter(n => n.parentId !== undefined && n.id !== a.id).length,
+          a.origin.kind === "person" ? "user" : "outside");
+        if (limited) return limited;
+        const source = parent && this.project(parent);
+        host.lowerLevel?.(this.project(a), source);
+        const { level, chief, driverKind } = host.levelOf(address(a), source);
+        return { levels: { own: level, ...(chief !== undefined ? { chief } : {}) }, ...(driverKind !== undefined ? { driverKind } : {}) };
+      },
+      blockedQuestion: (a, lost) => host.blockedQuestion?.(this.project(a), lost.flatMap(earlier => earlier ? [earlier.assignee.botId] : [])),
       run: (a, input, signal) => this.run(a, input, signal),
       park: (a, question, restored) => host.park(this.project(a), question, restored),
       remind: (a, closesAt) => host.remind?.(this.project(a), closesAt),
@@ -635,6 +684,8 @@ export class RuntimeCoordinator implements Coordinator {
           if (groupId) groups.add(groupId); else threads.add(row.assignee.destination.threadId);
         }
         host.changed(groups, threads);
+        const ended = new Set(rows.filter(isTerminal).map(row => row.rootId));
+        if (ended.size > 0) host.ended?.(ended);
       },
       names: (a, parent) => host.names(view(a, parent), parent && this.project(parent)),
       outward: a => host.outward ? host.outward(this.project(a)) : [],
@@ -699,13 +750,13 @@ export class RuntimeCoordinator implements Coordinator {
    * still to be answered in this one's conversation could only go on after it: neither is joined. */
   private answeredElsewhere(a: Assignment): Assignment | undefined {
     const share = this.host.shareAnswer;
-    if (!share || !a.parentId || a.mode === "notify" || a.rework || a.assignee.destination.groupId !== undefined) return undefined;
+    if (!share || !a.parentId || a.mode === "notify" || a.rework || a.waitsFor || a.assignee.destination.groupId !== undefined) return undefined;
     const mine = this.project(a);
     // In the order they were asked, each still open when this one was asked.
     const rows = this.store.all({ openSince: a.createdAt });
     const at = rows.findIndex(o => o.id === a.id);
     return rows.slice(0, Math.max(at, 0))
-      .filter(o => o.parentId !== undefined && o.parentId !== a.parentId && !o.rework && o.mode === a.mode
+      .filter(o => o.parentId !== undefined && o.parentId !== a.parentId && !o.rework && !o.waitsFor && o.mode === a.mode
         && o.level === a.level && o.doneWhen === a.doneWhen
         && o.assignee.botId === a.assignee.botId && o.assignee.destination.groupId === undefined
         && (o.status === "completed" || (!isTerminal(o) && o.assignee.destination.threadId !== a.assignee.destination.threadId))

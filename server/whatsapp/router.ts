@@ -102,6 +102,9 @@ export type WaRouteInput = {
   lastPicked: ReadonlyMap<string, string>;
 };
 
+/** What decides if a holder can answer at all, whatever the chat is. */
+export type WaAnswering = Pick<WaRouteInput, "number" | "runningTurns" | "departments">;
+
 /**
  * The addresses that name the chat. A direct chat has the address of the other person, who can have a phone-number
  * address and a LID, so a setting for either one counts.
@@ -160,8 +163,11 @@ function noTurnReason(input: WaRouteInput, addresses: readonly string[]): WaNoTu
   return undefined;
 }
 
+/** What picks a bot without a message. */
+type PickInput = Pick<WaRouteInput, "number" | "chat" | "runningTurns" | "departments" | "lastPicked">;
+
 /** The bots that a holder can give a chat to, in the order of the record. */
-function botsOf(holder: WaHolder, input: WaRouteInput): string[] {
+function botsOf(holder: WaHolder, input: WaAnswering): string[] {
   if (holder.role !== "answers") return [];
   if (holder.kind === "bot") return input.runningTurns.has(holder.id) ? [holder.id] : [];
   const now = input.departments.get(holder.id);
@@ -169,18 +175,25 @@ function botsOf(holder: WaHolder, input: WaRouteInput): string[] {
   return (holder.members ?? []).filter((bot) => now.has(bot) && input.runningTurns.has(bot));
 }
 
+const ownRecord = (number: WaNumber, bot: string): WaHolder | undefined => number.holders.find((other) => other.kind === "bot" && other.id === bot);
+
+/** The bots of a holder that can answer some chat of the number now. */
+export function answeringBots(holder: WaHolder, input: WaAnswering): string[] {
+  return botsOf(holder, input).filter((bot) => (ownRecord(input.number, bot)?.role ?? "answers") === "answers");
+}
+
 /** `scoped: false` leaves Which chats out, to tell a chat that is out of scope from a number that nobody answers. */
-function candidates(holder: WaHolder, input: WaRouteInput, addresses: readonly string[], scoped = true): string[] {
+function candidates(holder: WaHolder, input: PickInput, addresses: readonly string[], scoped = true): string[] {
   const takes = (record: WaHolder): boolean =>
     !scoped || record.scope === "all" || (record.scope === "new" ? input.chat.isNew : includesAny(record.chats, addresses));
   if (!takes(holder)) return [];
-  return botsOf(holder, input).filter((bot) => {
-    const own = input.number.holders.find((other) => other.kind === "bot" && other.id === bot);
-    return own === undefined || (own.role === "answers" && takes(own));
+  return answeringBots(holder, input).filter((bot) => {
+    const own = ownRecord(input.number, bot);
+    return own === undefined || takes(own);
   });
 }
 
-function pickBot(holder: WaHolder, bots: readonly string[], input: WaRouteInput): string | undefined {
+function pickBot(holder: WaHolder, bots: readonly string[], input: PickInput): string | undefined {
   if (holder.kind === "department" && holder.pick === "turns") {
     const last = input.lastPicked.get(holder.id);
     // The place comes from the whole record, so the order goes on after a bot that cannot take this chat.
@@ -189,6 +202,11 @@ function pickBot(holder: WaHolder, bots: readonly string[], input: WaRouteInput)
   }
   const turns = (bot: string): number => input.runningTurns.get(bot) ?? 0;
   return bots.reduce<string | undefined>((best, bot) => (best === undefined || turns(bot) < turns(best) ? bot : best), undefined);
+}
+
+/** The bot of one holder that takes a chat, as for a new message there. `allowed` leaves out more bots. */
+export function pickFromHolder(holder: WaHolder, input: PickInput, addresses: readonly string[], allowed: (bot: string) => boolean): string | undefined {
+  return pickBot(holder, candidates(holder, input, addresses).filter(allowed), input);
 }
 
 function ruleMatches(rule: WaRule, message: WaMessage, addresses: readonly string[]): boolean {

@@ -33,9 +33,10 @@ function run(...args: string[]) {
   const events: WhatsAppDriverEvent[] = [];
   driver.onStatus((id, status) => states.push([id, status]));
   driver.onEvent((event) => events.push(event));
+  /** Every frame except the lists of numbers. */
   const received = () => {
     try {
-      return readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+      return readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>).filter((frame) => frame.type !== "numbers");
     } catch {
       return [];
     }
@@ -44,11 +45,8 @@ function run(...args: string[]) {
 }
 
 describe("seira-wa test double", () => {
-  it("shows Signed out after WhatsApp signs a number out, and Link again keeps the number (AC-22)", async () => {
+  it("shows Signed out after WhatsApp signs a number out, and Link again keeps the number", async () => {
     const { driver, states, events } = run("--numbers=n1", "--emit=" + JSON.stringify([{ type: "status", number: "n1", state: "logged_out" }]));
-    // The holders, the rules and the chat owners of a number live with the number, not in the driver.
-    const kept = { holders: ["bot-a"], rules: { inGroups: "mention" }, owners: { [chat]: "bot-a" } };
-    const snapshot = JSON.stringify(kept);
     driver.register("n1");
     driver.start();
 
@@ -61,7 +59,6 @@ describe("seira-wa test double", () => {
     expect(driver.status("n1")).toEqual({ state: "connected" });
     expect(states.some(([, status]) => status === undefined)).toBe(false);
     expect([...driver.statuses().keys()]).toEqual(["n1"]);
-    expect(JSON.stringify(kept)).toBe(snapshot);
   });
 
   it("sends a message and returns its id", async () => {
@@ -99,7 +96,7 @@ describe("seira-wa test double", () => {
     driver.start();
     await expect.poll(() => driver.status("ready")?.state).toBe("connected");
     await expect(driver.request({ type: "link_code", number: "n1", phone: "15550100" })).resolves.toEqual({ ok: true });
-    expect(events).toEqual([expect.objectContaining({ type: "pair_code", number: "n1", code: "ABCD-1234" })]);
+    expect(events.filter(({ type }) => type !== "account")).toEqual([expect.objectContaining({ type: "pair_code", number: "n1", code: "ABCD-1234" })]);
     expect(driver.status("n1")).toEqual({ state: "connected" });
   });
 

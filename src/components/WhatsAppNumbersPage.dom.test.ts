@@ -4,8 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setLocale } from "@/lib/i18n";
-import { WHATSAPP_CHATS_FIXTURE, whatsappMessagesFixture } from "@/lib/whatsapp-chats-fixture";
-import { useWhatsAppNumbersFixture, WHATSAPP_NUMBERS_FIXTURE, type WhatsAppNumbersControls } from "@/lib/whatsapp-numbers-fixture";
+import { useWhatsAppChatsFixture, WHATSAPP_CHATS_AT_REST, WHATSAPP_CHATS_FIXTURE, whatsappMessagesFixture } from "@/lib/whatsapp-chats-fixture";
+import { WHATSAPP_NUMBERS_FIXTURE } from "@/lib/whatsapp-numbers-fixture";
+import { APP_FEATURES } from "../../shared/app-features";
+import type { WhatsAppPeople } from "./WhatsAppHolders";
+import type { WhatsAppPageControls } from "./WhatsAppNumbersPage";
 
 const { WhatsAppNumbersPage } = await import("./WhatsAppNumbersPage");
 
@@ -23,30 +26,39 @@ async function openNumber(index: number) {
   await click([...body().querySelectorAll("li button")][index]);
 }
 
-const controls = (over: Partial<WhatsAppNumbersControls> = {}): WhatsAppNumbersControls => ({
+const NO_ACTIONS = { letBotsAnswer: async () => null, handTo: async () => null, unsend: async () => null };
+const controls = (over: Partial<WhatsAppPageControls> = {}): WhatsAppPageControls => ({
   numbers: WHATSAPP_NUMBERS_FIXTURE,
   removed: null,
+  problem: null,
+  ...WHATSAPP_CHATS_AT_REST,
   chats: WHATSAPP_CHATS_FIXTURE,
   messages: whatsappMessagesFixture,
+  actions: NO_ACTIONS,
+  botName: (id) => id,
   rename: () => {},
-  add: () => {},
-  letBotsAnswer: () => {},
-  handTo: () => {},
-  unsend: () => {},
   remove: () => {},
   undoRemove: () => {},
+  change: async () => true,
+  setHolder: async () => null,
+  setRule: async () => null,
   ...over,
 });
 
-async function show(c: WhatsAppNumbersControls, handlers: { onLink?: () => void; onClose?: () => void; suspended?: boolean; open?: boolean } = {}) {
+const PEOPLE: WhatsAppPeople = {
+  bots: [{ id: "h2", name: "Rhea" }, { id: "h3", name: "Seira" }, { id: "h4", name: "Kiri" }, { id: "h9", name: "Milo" }],
+  departments: [{ id: "h1", name: "Customer service", members: ["Rhea"] }, { id: "Night desk", name: "Night desk", members: ["Kiri", "Milo"] }],
+};
+
+async function show(c: WhatsAppPageControls, handlers: { onLink?: (again?: { id: string; name: string }) => void; onClose?: () => void; suspended?: boolean; open?: boolean } = {}) {
   await act(async () => {
-    root.render(createElement(WhatsAppNumbersPage, { open: handlers.open ?? true, controls: c, suspended: handlers.suspended ?? false, onLink: handlers.onLink ?? (() => {}), onClose: handlers.onClose ?? (() => {}) }));
+    root.render(createElement(WhatsAppNumbersPage, { open: handlers.open ?? true, people: PEOPLE, controls: c, suspended: handlers.suspended ?? false, onLink: handlers.onLink ?? (() => {}), onClose: handlers.onClose ?? (() => {}) }));
   });
 }
-/** The page with the fake state of the preview, so a click shows its result. */
+/** The page with made-up chats that change, so a click shows its result. */
 async function showLive() {
   function Live() {
-    return createElement(WhatsAppNumbersPage, { open: true, controls: useWhatsAppNumbersFixture(), onLink: () => {}, onClose: () => {} });
+    return createElement(WhatsAppNumbersPage, { open: true, people: PEOPLE, controls: { ...controls(), ...useWhatsAppChatsFixture() }, onLink: () => {}, onClose: () => {} });
   }
   await act(async () => {
     root.render(createElement(Live));
@@ -67,6 +79,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("the WhatsApp numbers page", () => {
@@ -106,7 +119,7 @@ describe("the WhatsApp numbers page", () => {
     expect(text()).toContain("Keep private");
     expect(text()).toContain("Chats: 1");
     expect(text()).toContain("Daily limit for new chats");
-    expect(text()).toContain("30");
+    expect(field<HTMLInputElement>("whatsapp-daily-limit").value).toBe("30");
   });
 
   it("goes back to the list", async () => {
@@ -117,11 +130,21 @@ describe("the WhatsApp numbers page", () => {
     expect(body().querySelector("[data-whatsapp-numbers=list]")).not.toBeNull();
   });
 
-  it("offers Rename…, Link again and Remove number in the menu", async () => {
+  it("AC-28: offers Rename… and Remove number in the menu, and Link again only for a signed out number", async () => {
+    const menu = async (index: number) => {
+      await openNumber(index);
+      await click(buttonWith("Number options"));
+      const items = [...body().querySelectorAll("[role=menuitem]")].map((node) => node.textContent!);
+      await click(buttonWith("Back to numbers"));
+      return items;
+    };
     await show(controls());
-    await click([...body().querySelectorAll("li button")][0]);
-    await click(buttonWith("Number options"));
-    expect([...body().querySelectorAll("[role=menuitem]")].map((node) => node.textContent)).toEqual(["Rename…", "Link again", "Remove number"]);
+    expect(await menu(0)).toEqual(["Rename…", "Remove number"]);
+    const signedOut = await menu(3);
+    expect(signedOut).toEqual(["Rename…", "Link again", "Remove number"]);
+    // What bots tell people about this page.
+    const feature = APP_FEATURES.find(({ id }) => id === "whatsapp-numbers")!;
+    for (const word of [...signedOut, "Undo", "who handles it", "In groups", "Keep private"]) expect(feature.does).toContain(word);
   });
 
   it("renames with the typed name", async () => {
@@ -155,10 +178,61 @@ describe("the WhatsApp numbers page", () => {
   it("Link again opens the link dialog", async () => {
     const onLink = vi.fn();
     await show(controls(), { onLink });
-    await click([...body().querySelectorAll("li button")][3]);
-    await click(buttonWith("Number options"));
+    await openNumber(3);
+    expect(text()).toContain("This number is signed out, so bots get no new messages.");
     await click(buttonWith("Link again"));
-    expect(onLink).toHaveBeenCalledTimes(1);
+    await click(buttonWith("Number options"));
+    await click([...body().querySelectorAll("[role=menuitem]")].find((node) => node.textContent === "Link again"));
+    const { id, name } = WHATSAPP_NUMBERS_FIXTURE[3]!;
+    expect(onLink.mock.calls).toEqual([[{ id, name }], [{ id, name }]]);
+  });
+
+  it("AC-24: shows each status on the list and on the open number", async () => {
+    const statuses = [
+      [{ state: "connected" }, "Connected"],
+      [{ state: "linking" }, "Linking"],
+      [{ state: "reconnecting" }, "Reconnecting"],
+      [{ state: "updating" }, "Updating"],
+      [{ state: "signed_out" }, "Signed out"],
+      [{ state: "connected", phoneOfflineDays: 11, unlinkInDays: 3 }, "Phone offline for 11 days"],
+    ] as const;
+    for (const [status, words] of statuses) {
+      await show(controls({ numbers: [{ ...WHATSAPP_NUMBERS_FIXTURE[0]!, status }] }));
+      expect(text(), words).toContain(words);
+      await openNumber(0);
+      expect(body().querySelector("[data-whatsapp-number]")!.textContent, words).toContain(words);
+      expect(text().includes("bots get no new messages"), words).toBe(status.state === "signed_out");
+      await click(buttonWith("Back to numbers"));
+    }
+  });
+
+  it("waits for the first list, and says why there is none", async () => {
+    await show(controls({ numbers: null }));
+    expect(body().querySelector("[role=status]")).not.toBeNull();
+    expect(text()).not.toContain("No numbers linked yet.");
+    await show(controls({ numbers: null, problem: { kind: "list" } }));
+    expect(body().querySelector("[role=status]")).toBeNull();
+    expect(body().querySelector("[role=alert]")?.textContent).toBe("Couldn't show the numbers yet. Trying again…");
+  });
+
+  it("says when a number could not be renamed or removed", async () => {
+    await show(controls({ problem: { kind: "rename", name: "Sales" } }));
+    expect(body().querySelector("[role=alert]")?.textContent).toBe("Couldn't rename Sales. Try again.");
+    await show(controls({ problem: { kind: "remove", name: "Sales" } }));
+    expect(body().querySelector("[role=alert]")?.textContent).toBe("Couldn't remove Sales. Try again.");
+  });
+
+  it("shows the phone number once when it is the name too", async () => {
+    await show(controls({ numbers: [{ ...WHATSAPP_NUMBERS_FIXTURE[0]!, name: "+15550100101", phone: "+15550100101" }] }));
+    expect(text().split("+15550100101")).toHaveLength(2);
+  });
+
+  it("goes back to the list when another window removed the open number", async () => {
+    await show(controls());
+    await openNumber(0);
+    await show(controls({ numbers: WHATSAPP_NUMBERS_FIXTURE.slice(1) }));
+    expect(body().querySelector("[data-whatsapp-number]")).toBeNull();
+    expect(document.activeElement).toBe(body().querySelector("[data-whatsapp-list]"));
   });
 
   it("removes the number and goes back to the list", async () => {
@@ -258,7 +332,8 @@ describe("the Chats tab of a number", () => {
     expect(text()).toContain("Ines");
   });
 
-  it("moves between the tabs with the arrow keys, Home and End", async () => {
+  it("moves between the three tabs with the arrow keys, Home and End (AC-28)", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ lines: [] }), { status: 200, headers: { "content-type": "application/json" } }));
     await show(controls());
     await openNumber(0);
     const press = async (node: HTMLElement | undefined, key: string) => {
@@ -267,13 +342,23 @@ describe("the Chats tab of a number", () => {
     await press(tab("Chats"), "ArrowRight");
     expect(tab("Who handles it")?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tab("Who handles it"));
+    await press(tab("Who handles it"), "ArrowRight");
+    expect(tab("Activity")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab("Activity"));
+    expect(body().querySelector("[role=tabpanel]")?.getAttribute("aria-labelledby")).toBe(tab("Activity")?.id);
+    expect(body().querySelector("[role=tabpanel]")?.textContent).toContain("Nothing yet.");
+    await press(tab("Activity"), "ArrowRight");
+    expect(document.activeElement).toBe(tab("Chats"));
+    await press(tab("Chats"), "ArrowLeft");
+    expect(document.activeElement).toBe(tab("Activity"));
+    await press(tab("Activity"), "ArrowLeft");
     await press(tab("Who handles it"), "ArrowLeft");
     expect(tab("Chats")?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tab("Chats"));
     await press(tab("Chats"), "End");
-    expect(tab("Who handles it")?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tab("Who handles it"));
-    await press(tab("Who handles it"), "Home");
+    expect(tab("Activity")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab("Activity"));
+    await press(tab("Activity"), "Home");
     expect(tab("Chats")?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tab("Chats"));
     await press(tab("Chats"), "a");
@@ -357,7 +442,7 @@ describe("the Chats tab of a number", () => {
   it("folds the groups of a community into a folder that opens and closes", async () => {
     await show(controls());
     await openNumber(0);
-    const folder = () => body().querySelector<HTMLElement>("[data-whatsapp-folder='Market square']")!;
+    const folder = () => body().querySelector<HTMLElement>("[data-whatsapp-folder=k1]")!;
     expect(folder().getAttribute("aria-expanded")).toBe("false");
     expect(folder().textContent).toContain("Chats: 2");
     expect(folder().textContent).toContain("Waiting for you");
@@ -480,8 +565,8 @@ describe("a chat where the person wrote from the phone", () => {
   });
 
   it("asks the controls to end the quiet period for this chat only", async () => {
-    const letBotsAnswer = vi.fn();
-    await show(controls({ letBotsAnswer }));
+    const letBotsAnswer = vi.fn(async () => null);
+    await show(controls({ actions: { ...NO_ACTIONS, letBotsAnswer } }));
     await openNumber(0);
     await click(chatRow("c2"));
     await click(buttonWith("Let bots answer now"));
@@ -502,6 +587,23 @@ describe("a chat where the person wrote from the phone", () => {
     expect(document.activeElement).toBe(buttonWith("Hand to…"));
     await click(buttonWith("Hand to…"));
     expect([...body().querySelectorAll("[aria-label='Hand this chat to'] button")].map((node) => node.textContent)).toEqual(["Rhea"]);
+  });
+
+  it("does one thing at a time, so a second click changes nothing", async () => {
+    let end = (_problem: null) => {};
+    const letBotsAnswer = vi.fn(() => new Promise<null>((done) => { end = done; }));
+    const handTo = vi.fn(async () => null);
+    await show(controls({ actions: { ...NO_ACTIONS, letBotsAnswer, handTo } }));
+    await openNumber(0);
+    await click(chatRow("c2"));
+    await click(buttonWith("Hand to…"));
+    await click(buttonWith("Let bots answer now"));
+    await click(buttonWith("Let bots answer now"));
+    await click(buttonWith("Customer service"));
+    expect([letBotsAnswer.mock.calls.length, handTo.mock.calls.length]).toEqual([1, 0]);
+    await act(async () => end(null));
+    await click(buttonWith("Let bots answer now"));
+    expect(letBotsAnswer).toHaveBeenCalledTimes(2);
   });
 
   it("closes only the Hand to list on Escape", async () => {
@@ -544,8 +646,8 @@ describe("unsending a bot message", () => {
   });
 
   it("asks first and keeps the message when the person cancels", async () => {
-    const unsend = vi.fn();
-    await show(controls({ unsend }));
+    const unsend = vi.fn(async () => null);
+    await show(controls({ actions: { ...NO_ACTIONS, unsend } }));
     await openNumber(0);
     await click(chatRow("c4"));
     await click(unsendButton(body())[0]);
@@ -586,6 +688,231 @@ describe("unsending a bot message", () => {
     await click(unsendButton(body())[0]);
     await pressHere("Escape");
     expect(text()).not.toContain("Unsend this message for everyone?");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+const field = <T extends HTMLElement>(id: string) => body().querySelector<T>(`#${id}`)!;
+const alertText = () => body().querySelector("[role=alert]")?.textContent;
+const type = async (input: HTMLInputElement | HTMLSelectElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input) as object, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+};
+const sheet = () => body().querySelector("[data-whatsapp-holder]");
+const holderRow = (key: string) => body().querySelector<HTMLElement>(`[data-whatsapp-holder-row="${key}"]`);
+
+describe("the Who handles it tab of a number", () => {
+  async function openTab(over: Partial<WhatsAppPageControls> = {}, handlers: Parameters<typeof show>[1] = {}, index = 0) {
+    await show(controls(over), handlers);
+    await openNumber(index);
+    await click(tab("Who handles it"));
+  }
+
+  it("adds a department with its role, chats and way to pick a bot", async () => {
+    const setHolder = vi.fn(async () => null);
+    await openTab({ setHolder });
+    await click(buttonWith("Add a bot or department"));
+    expect(document.activeElement).toBe(buttonWith("Back to who handles it"));
+    // Who handles the number already is not offered again.
+    expect([...field<HTMLSelectElement>("whatsapp-holder-who").querySelectorAll("option")].map(({ value }) => value)).toEqual(["bot:h4", "bot:h9", "department:Night desk"]);
+    expect(chip("Take turns")).toBeUndefined();
+    await type(field<HTMLSelectElement>("whatsapp-holder-who"), "department:Night desk");
+    await click(chip("Take turns"));
+    await click(body().querySelector("input[type=radio][value=read]"));
+    await type(field<HTMLSelectElement>("whatsapp-holder-scope"), "new");
+    await click(buttonWith("Save"));
+    expect(setHolder.mock.calls).toEqual([["n1", { action: "add", kind: "department", id: "Night desk", role: "read", scope: "new", pick: "turns" }]]);
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(holderRow("new"));
+  });
+
+  it("changes one holder, shows what it has now, and goes back to its row", async () => {
+    const setHolder = vi.fn(async () => null);
+    await openTab({ setHolder });
+    await click(holderRow("bot:h3"));
+    expect(field("whatsapp-holder-title").textContent).toBe("Seira");
+    expect(field("whatsapp-holder-who")).toBeNull();
+    expect(body().querySelector<HTMLInputElement>("input[type=radio]:checked")!.value).toBe("read");
+    await click(body().querySelector("input[type=radio][value=send]"));
+    await act(async () => { sheet()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(setHolder.mock.calls).toEqual([["n1", { action: "change", kind: "bot", id: "h3", role: "send", scope: "all" }]]);
+    expect(document.activeElement).toBe(holderRow("bot:h3"));
+  });
+
+  it("chooses chats from the list, and keeps a chosen one that the list does not have", async () => {
+    const asked: string[] = [];
+    const listed = [{ id: "c_1", kind: "direct", phoneEnd: "0001", at: 1, unread: 0, waiting: false, private: false }, { id: "c_2", kind: "group", title: "Buyers", at: 1, unread: 0, waiting: false, private: true }];
+    vi.stubGlobal("fetch", async (path: string) => {
+      asked.push(path);
+      return new Response(JSON.stringify({ chats: listed, more: false }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const setHolder = vi.fn(async () => null);
+    const [first, ...others] = WHATSAPP_NUMBERS_FIXTURE;
+    const holders = first!.holders.map((holder) => (holder.id === "h2" ? { ...holder, chosenCount: 2, chosen: ["c_1", "c_9"] } : holder));
+    await openTab({ setHolder, numbers: [{ ...first!, holders }, ...others] });
+    await click(holderRow("bot:h2"));
+    await vi.waitFor(() => expect(body().querySelectorAll("input[type=checkbox]")).toHaveLength(2));
+    expect(asked).toEqual(["/api/whatsapp/numbers/n1/chats?filter=all&limit=50"]);
+    const boxes = [...body().querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+    expect(boxes.map(({ checked }) => checked)).toEqual([true, false]);
+    expect(text()).toContain("Phone …0001");
+    await click(boxes[0]);
+    await click(boxes[1]);
+    await click(buttonWith("Save"));
+    expect(setHolder.mock.calls).toEqual([["n1", { action: "change", kind: "bot", id: "h2", role: "answers", scope: "chosen", chats: ["c_9", "c_2"] }]]);
+  });
+
+  it("drops a chosen chat that is not there any more after the server refused it, and lets the person save", async () => {
+    let listed = ["c_1", "c_2"];
+    vi.stubGlobal("fetch", async () => Response.json({ chats: listed.map((id) => ({ id, kind: "group", title: id, at: 1, unread: 0, waiting: false, private: false })), more: false }));
+    const setHolder = vi.fn<WhatsAppPageControls["setHolder"]>(async () => "no_chat");
+    const [first, ...others] = WHATSAPP_NUMBERS_FIXTURE;
+    const holders = first!.holders.map((holder) => (holder.id === "h2" ? { ...holder, chosenCount: 1, chosen: ["c_9"] } : holder));
+    await openTab({ setHolder, numbers: [{ ...first!, holders }, ...others] });
+    await click(holderRow("bot:h2"));
+    await vi.waitFor(() => expect(body().querySelectorAll("input[type=checkbox]")).toHaveLength(2));
+    for (const box of body().querySelectorAll("input[type=checkbox]")) await click(box);
+    listed = ["c_2"];
+    await click(buttonWith("Save"));
+    await vi.waitFor(() => expect(text()).toContain("Chosen chats · 2"));
+    setHolder.mockResolvedValue(null);
+    await click(buttonWith("Save"));
+    expect(setHolder.mock.calls.map(([, change]) => "chats" in change && change.chats)).toEqual([["c_9", "c_1", "c_2"], ["c_9", "c_2"]]);
+    expect(sheet()).toBeNull();
+  });
+
+  it("does not save chosen chats without a chat, and says when the chats cannot be shown", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+    await openTab();
+    await click(holderRow("bot:h3"));
+    await type(field<HTMLSelectElement>("whatsapp-holder-scope"), "chosen");
+    expect(text()).toContain("Choose at least one chat.");
+    expect((buttonWith("Save") as HTMLButtonElement).disabled).toBe(true);
+    await vi.waitFor(() => expect(alertText()).toBe("Couldn't show the chats. Close this and try again."));
+  });
+
+  it("removes a holder, also one that is not there any more", async () => {
+    const setHolder = vi.fn(async () => null);
+    // The bots of the third number are here, and the bot of the fourth is not.
+    await openTab({ setHolder }, {}, 3);
+    await click(holderRow("bot:h6"));
+    expect(text()).toContain("This one isn't here any more. Remove it from the number.");
+    expect(buttonWith("Save")).toBeUndefined();
+    await click(buttonWith("Remove from number"));
+    expect(setHolder.mock.calls).toEqual([["n4", { action: "remove", kind: "bot", id: "h6" }]]);
+  });
+
+  it.each([
+    ["no_holder", "That bot or department isn't there any more. Choose another one."],
+    ["taken", "It handles this number already."],
+    ["gone", "It doesn't handle this number any more."],
+    ["no_chat", "One of these chats isn't there any more. Choose the chats again."],
+    ["failed", "Couldn't save. Try again."],
+  ] as const)("stays open and says why nothing was saved: %s", async (problem, words) => {
+    await openTab({ setHolder: async () => problem });
+    await click(holderRow("bot:h3"));
+    await click(buttonWith("Save"));
+    expect(alertText()).toBe(words);
+    expect((buttonWith("Save") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("closes only the sheet on Escape, and keeps Tab inside the page with a select at the end", async () => {
+    const onClose = vi.fn();
+    await openTab({}, { onClose });
+    await click(holderRow("department:h1"));
+    await pressHere("Escape");
+    expect(sheet()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(holderRow("department:h1"));
+    // The last control of the page is the daily limit, and Tab from there goes to the first one.
+    field("whatsapp-daily-limit").focus();
+    await press("Tab");
+    expect(document.activeElement).toBe(body().querySelector("[role=dialog] button"));
+  });
+
+  it("closes the sheet of a holder that another window removed", async () => {
+    await openTab();
+    await click(holderRow("bot:h3"));
+    const [first, ...others] = WHATSAPP_NUMBERS_FIXTURE;
+    await show(controls({ numbers: [{ ...first!, holders: first!.holders.slice(0, 2) }, ...others] }));
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(holderRow("new"));
+  });
+
+  it("changes when bots answer in groups, and says when it could not", async () => {
+    const change = vi.fn(async () => true);
+    await openTab({ change });
+    const groups = field<HTMLSelectElement>("whatsapp-groups");
+    expect([...groups.options].map(({ textContent }) => textContent)).toEqual(["Only when mentioned", "Never", "Always"]);
+    await type(groups, "never");
+    expect(change.mock.calls).toEqual([["n1", { groups: "never" }]]);
+    expect(alertText()).toBeUndefined();
+    await show(controls({ change: async () => false }));
+    await type(groups, "always");
+    expect(alertText()).toBe("Couldn't save. Try again.");
+  });
+
+  it("saves a daily limit from 0 to 100 only, and Escape takes back what was typed", async () => {
+    const change = vi.fn(async () => true), onClose = vi.fn();
+    await openTab({ change }, { onClose });
+    const limit = field<HTMLInputElement>("whatsapp-daily-limit");
+    expect(buttonWith("Save")).toBeUndefined();
+    for (const wrong of ["", "101", "-1", "1.5"]) {
+      await type(limit, wrong);
+      expect((buttonWith("Save") as HTMLButtonElement).disabled, wrong).toBe(true);
+    }
+    limit.focus();
+    await pressHere("Escape");
+    expect(limit.value).toBe("30");
+    expect(onClose).not.toHaveBeenCalled();
+    await type(limit, "0");
+    await act(async () => { limit.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(change.mock.calls).toEqual([["n1", { dailyLimit: 0 }]]);
+  });
+});
+
+describe("Keep private in a chat", () => {
+  const ask = () => body().querySelector<HTMLElement>("[data-whatsapp-private-ask]");
+
+  it("says what is deleted and what stays before it turns on", async () => {
+    const keepPrivate = vi.fn(async () => true);
+    await show(controls({ keepPrivate }));
+    await openNumber(0);
+    await click(chatRow("c1"));
+    await click(buttonWith("Keep private"));
+    expect(ask()!.textContent).toContain("Seira deletes the messages and files that it saved from it, and bots can't open it. What a bot already read or wrote in its own chats stays, and so do backups that you made.");
+    expect(keepPrivate).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await click([...ask()!.querySelectorAll("button")].find((node) => node.textContent === "Keep private"));
+    expect(keepPrivate.mock.calls).toEqual([["c1", true]]);
+    expect(ask()).toBeNull();
+    expect(document.activeElement).toBe(buttonWith("Keep private"));
+  });
+
+  it("starts with new messages when it turns off", async () => {
+    const keepPrivate = vi.fn(async () => true);
+    await show(controls({ keepPrivate }));
+    await openNumber(0);
+    await click(chatRow("c3"));
+    await click(buttonWith("Turn off Keep private"));
+    expect(ask()!.textContent).toContain("Seira saves the messages that come from now on");
+    await click(ask()!.querySelector("button"));
+    expect(keepPrivate.mock.calls).toEqual([["c3", false]]);
+  });
+
+  it("stays open when it could not be changed, and Escape closes only the question", async () => {
+    const onClose = vi.fn();
+    await show(controls({ keepPrivate: async () => false }), { onClose });
+    await openNumber(0);
+    await click(chatRow("c1"));
+    await click(buttonWith("Keep private"));
+    await click(ask()!.querySelector("button"));
+    expect(alertText()).toBe("Couldn't change Keep private. Try again.");
+    (ask()!.querySelector("button") as HTMLElement).focus();
+    await pressHere("Escape");
+    expect(ask()).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -76,12 +76,13 @@ export interface WhatsAppDriver {
    * Makes a number known to the driver. A number that is new waits for linking (`linking`); a number
    * that was linked before shows `reconnecting` until the engine reports it.
    */
-  register(numberId: string, initial?: "linking" | "reconnecting"): void;
-  /** Forgets a number: its requests end with `removed`, its events are dropped, and it is not reconnected. */
+  register(numberId: string, initial?: "linking" | "reconnecting" | "signed_out"): void;
+  /** Forgets a number: its requests end with `removed`, its events are dropped, and the engine ends its connection. */
   unregister(numberId: string): void;
   status(numberId: string): WhatsAppNumberStatus | undefined;
   statuses(): ReadonlyMap<string, WhatsAppNumberStatus>;
-  request(command: WhatsAppRequest): Promise<WhatsAppRequestResult>;
+  /** `sent` gets the id of the request when it goes to the engine, before any answer. An event can name it. */
+  request(command: WhatsAppRequest, sent?: (id: string) => void): Promise<WhatsAppRequestResult>;
   /** Answers one event by its `ackToken`. Only the exact outstanding event of the running engine can be answered. */
   acknowledge(token: WhatsAppEventToken, outcome: WhatsAppStoredOutcome): WhatsAppAckResult;
   /**

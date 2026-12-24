@@ -340,7 +340,7 @@ describe("needs you", () => {
 describe("failed work in needs you", () => {
   type Handoff = ReturnType<NonNullable<TodaySources["handoffs"]>>[number];
   const handoff = (botId: string, threadId: string, extra: Partial<Handoff> = {}): Handoff => ({
-    id: "h1", parentId: "h0", botId, threadId, text: "Draft the launch post\nUse the pricing page.", createdAt: at(10), startedAt: at(10, 5),
+    id: "h1", rootId: "h0", parentId: "h0", botId, threadId, text: "Draft the launch post\nUse the pricing page.", createdAt: at(10), startedAt: at(10, 5),
     status: "failed", result: "", outcomeDetail: "The pricing page did not load", mode: "work", ...extra,
   });
   const failedRun = (botId: string, threadId: string, extra: Partial<Run> = {}): Run => ({
@@ -391,6 +391,22 @@ describe("the one list the Inbox, the Board and a place's dot count", () => {
   });
   const command = { title: "Run a command?", subtitle: "rm -rf build", options: ["Allow", "Deny"], requestType: "permission" as const, tool: "Bash" };
   const ids = (items: NeedsYouItem[]) => items.map((item) => item.id).sort();
+
+  it("lists stuck work once, after failed work, and not beside a question open in the same chat (security: nor another's)", () => {
+    const w = world();
+    const quiet = w.store.createTask(w.atlas.id, "Price list", false)!;
+    const asking = w.store.createTask(w.pepper.id, "Leads", false)!;
+    const message = w.say(asking.threadId, { role: "bot", kind: "options", at: at(12), card: { title: "Which list?", subtitle: "", options: ["A", "B"], requestType: "question", requestId: "q" } });
+    const cards = [waiting("thread:quiet", w.atlas.id, quiet.threadId, { stuck: true }), waiting("thread:asking", w.pepper.id, asking.threadId, { stuck: true })];
+    w.runs.push({ id: "run-1", routineId: "r-1", routineName: "Report", botId: w.atlas.id, status: "failed", manual: false, scheduledFor: at(9), finishedAt: at(9, 10) });
+    const items = needsYouNow(w.sources(), { ...ADMIN, waitingCards: () => cards }, NOW);
+    expect(items.map((item) => item.id)).toEqual([message.id, "routine:run-1", "thread:quiet"]);
+    expect(items[2]).toEqual({ kind: "stuck", id: "thread:quiet", at: at(9), botId: w.atlas.id, threadId: quiet.threadId, text: "Title of thread:quiet" });
+    expect(countsAsNeed(items[2]!)).toBe(true);
+    const others = needsYouNow(w.sources(), { ...ADMIN, waitingCards: () => cards, inbox: { rows: [], mine: () => false } }, NOW);
+    expect(others.filter((item) => item.kind === "stuck")).toEqual([]);
+    expect(needsYouNow(w.sources(), { ...ADMIN, waitingCards: () => cards, asks: (botId) => botId === w.pepper.id }, NOW).filter((item) => item.kind === "stuck")).toEqual([]);
+  });
 
   it("holds nothing of another person's private question in a team member's list, on the Board or in a shared chat (security)", () => {
     const w = world();

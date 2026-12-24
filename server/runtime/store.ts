@@ -50,6 +50,7 @@ const assignmentSchema = z.object({
   reply: z.enum(["resume", "poll", "none"]),
   brief: z.string(),
   doneWhen: z.string().optional(),
+  asked: z.string().optional(),
   goalRunId: z.string().optional(),
   requestThread: z.object({ rootId: z.string(), messageId: z.string() }).optional(),
   status: z.enum(["queued", "running", "needs_input", "waiting", "resume", "completed", "failed", "cancelled"]),
@@ -85,6 +86,7 @@ const assignmentSchema = z.object({
   approved: z.boolean().optional(),
   batchKey: z.string().optional(),
   fanOut: z.string().optional(),
+  waitsFor: z.array(z.string()).optional(),
   version: z.literal(1),
 });
 

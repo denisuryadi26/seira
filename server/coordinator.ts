@@ -26,6 +26,8 @@ export type CoordinateBotsCall = {
   answers?: string;
   /** Files that travel with the work, already in the attachment store (server/host/handoff-files.ts). */
   files?: readonly PassedFile[];
+  /** Assignment ids: earlier hand-offs of the same goal that must be done before this one starts. */
+  waitsFor?: string[];
   /** start_thread's report_back: the one target is the sender's own new thread, run on this model. */
   ownThread?: { modelSelection?: ModelSelection };
   /** post_to_thread: one message into this existing thread; wake starts a run there, else it waits for the next one. */
@@ -75,14 +77,22 @@ export interface HandoffView {
   carrying?: string[];
   cards?: string[];
   continuation?: { note: string; handoffPath?: string; count: number };
+  /** On a requesting turn: `BeginTurnRequest.asked`. */
+  asked?: string;
   goalRunId?: string;
   requestThread?: RequestThread;
+  /** While it has not started: the earlier hand-offs that must be done first. */
+  waitsFor?: string[];
+  /** One of `waitsFor` will never be done: it waits until the person starts or closes it. */
+  blocked?: true;
 }
 
 export interface BeginTurnRequest {
   id: string;
   address: RoomAddress;
   brief: string;
+  /** The message that this turn answers, as the conversation shows it: `brief` can hold instructions around it. */
+  asked?: string;
   level: Level;
   opener?: HandoffOpener;
   origin?: WorkOrigin;
@@ -124,6 +134,7 @@ export interface HandoffOptions {
   doneWhen?: string;
   /** The target is a new thread of the requester's own bot (start_thread with report_back). */
   ownThread?: boolean;
+  waitsFor?: string[];
 }
 
 export type RoomAddress = Pick<HandoffView, "groupId" | "threadId" | "botId">;
@@ -155,6 +166,9 @@ export interface CoordinatorHost {
   run(node: HandoffView, resumed: boolean, signal: AbortSignal, composed: ComposedTurn): Promise<HostTurnResult>;
   report(child: HandoffView, parent?: HandoffView): void;
   changed(groupIds: ReadonlySet<string>, directThreadIds: ReadonlySet<string>): void;
+  /** Work under each of these roots, or the root itself, just ended. Called more than once for the same end, and again after
+   * a restart that cut the first call. */
+  ended?(rootIds: ReadonlySet<string>): void;
   names(node: HandoffView, parent?: HandoffView): EnvelopeNames;
   /** `restored` shows the question again only if the first showing never happened; a root parked on its own cards shows nothing more. */
   park(node: HandoffView, question: string, restored?: boolean): void;
@@ -164,6 +178,11 @@ export interface CoordinatorHost {
    * chain, the Chief conversation's level. A Chief's level flows into a room with the hand-off, never onto the shared thread,
    * so it resolves from `source`, the requester's node, whose parents lead up the chain. */
   levelOf(target: RoomAddress, source?: HandoffView): { level: Level; chief?: Level; driverKind?: string };
+  /** Work that waited is about to take its first turn: its thread loses what the conversations that handed it on can no
+   * longer give. `handed`: the level that its thread was given down a Chief's chain. */
+  lowerLevel?(node: HandoffView, source: HandoffView | undefined): void;
+  /** The question for the person when the work `node` waited for was not done; `lost` holds the bots that were to do it. */
+  blockedQuestion?(node: HandoffView, lost: readonly string[]): string;
   chiefOf(address: RoomAddress): boolean;
   /** What the cut turn already did outward (sent, posted, paid): a turn that acted outward is not run again. */
   outward?(node: HandoffView): string[];
@@ -199,6 +218,9 @@ export interface Coordinator {
   inThread(threadId: string, filter?: { open?: boolean; since?: number }): HandoffView[];
   active(): HandoffView[];
   children(id: string): HandoffView[];
+  /** Every row of the goal that this root is a part of: the root, or the roots of all turns of its goal run, and all that
+   * was handed out under them. */
+  goal(rootId: string): HandoffView[];
   /** A generation with no root is refused; throws an Error whose message is the typed refusal shown to the model. */
   enqueue(source: RoomAddress, generation: string, parentId: string | undefined, target: RoomAddress, text: string,
     options?: HandoffOptions): { node: HandoffView; duplicate: boolean };
@@ -215,6 +237,10 @@ export interface Coordinator {
   endTurn(id: string, result: HostTurnResult): void;
   /** The parked node's next turn carries `text`, given by the person unless `by` says otherwise. */
   answerNode(id: string, text: string, by?: Answerer): boolean;
+  /** The person starts work although what it waited for was not done. False when `id` is not blocked on that. */
+  startBlocked(id: string): boolean;
+  /** The person closes work that `startBlocked` could start. Like a Stop: no bot hands the same request to its bot again. */
+  closeBlocked(id: string): void;
   answerRoot(id: string, text: string): boolean;
   /** Live nodes assigned to this bot that are parked on the person or on their requester. */
   parkedFor(botId: string): HandoffView[];

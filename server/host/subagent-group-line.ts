@@ -26,12 +26,14 @@ export function createGroupLine({ store, language }: GroupLineDeps) {
   function shown(group: SubagentGroup, reportId?: string): Shown {
     const at = (status: string) => group.tasks.filter((task) => task.status === status).length;
     const phase = shownPhase(group), tasks = { total: group.tasks.length, queued: at("queued"), running: at("running"), completed: at("completed") };
-    return { text: serverLine(language(group.chat.threadId), LINE[phase], { done: tasks.completed, total: tasks.total }), subagentGroup: { id: group.id, phase, tasks, ...(reportId ? { reportId } : {}) } };
+    const kept = phase === "done" ? group.tasks.filter(({ changes }) => changes?.state === "kept").length : 0;
+    return { text: serverLine(language(group.chat.threadId), LINE[phase], { done: tasks.completed, total: tasks.total }), subagentGroup: { id: group.id, phase, tasks, ...(kept ? { kept } : {}), ...(reportId ? { reportId } : {}) } };
   }
   return {
-    add(group: SubagentGroup): void {
+    /** Returns the id of the line. */
+    add(group: SubagentGroup): string {
       const bot = store.bot(group.chat.botId);
-      store.appendMessage(group.chat.threadId, { role: "bot", kind: "text", ...shown(group), ...(bot ? { from: { botId: bot.id, name: bot.name, color: bot.color } } : {}) });
+      return store.appendMessage(group.chat.threadId, { role: "bot", kind: "text", ...shown(group), ...(bot ? { from: { botId: bot.id, name: bot.name, color: bot.color } } : {}) }).id;
     },
     /** Returns false for a group without a line. A chat in the Trash can come back, so its line changes too. */
     redraw(group: SubagentGroup): boolean {
