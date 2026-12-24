@@ -1326,7 +1326,13 @@ describe("OpenCode access to folders Seira owns", () => {
       await instance.adapter.sendTurn({ threadId: "t-folders", botId: "bot-7", text: "hi", model: "opencode/big-pickle", approvalMode, cwd,
         folders: { limited: true, grants: [{ path: readOnly, write: false }, { path: canChange, write: true }] } });
       expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
-      const policy = JSON.parse((JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> }).env.OPENCODE_PERMISSION);
+      const { env: launched } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
+      const policy = JSON.parse(launched.OPENCODE_PERMISSION);
+      const given = JSON.parse(launched.OPENCODE_CONFIG_CONTENT).permissions as Array<{ action: string; resource: string; effect: string }>;
+      expect(given.filter((rule) => rule.action === "external_directory").map((rule) => [rule.resource, rule.effect])).toEqual(Object.entries(policy.external_directory));
+      expect(given).toContainEqual({ action: "edit", resource: join(readOnly, "**"), effect: "deny" });
+      expect(given.filter((rule) => rule.action === "edit").every((rule) => rule.effect === "deny")).toBe(true);
+      expect(launched.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
       const rules = Object.entries(policy.external_directory);
       expect(rules[0]).toEqual(["*", "deny"]);
       for (const directory of [readOnly, canChange]) {
@@ -1359,9 +1365,32 @@ describe("OpenCode access to folders Seira owns", () => {
       await instance.adapter.sendTurn({ threadId: "t-held", botId: "bot-7", text: "hi", model: "opencode/big-pickle", approvalMode: "full", cwd,
         folders: { limited: true, grants: [{ path: cwd, write: false }, { path: join(cwd, "api"), write: true }] }, heldBox: { holds: () => true } });
       expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
-      const policy = JSON.parse((JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> }).env.OPENCODE_PERMISSION);
+      const { env: launched } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
+      const policy = JSON.parse(launched.OPENCODE_PERMISSION);
+      expect(JSON.parse(launched.OPENCODE_CONFIG_CONTENT).permissions[0]).toEqual({ action: "external_directory", resource: "*", effect: "deny" });
       expect(policy.edit).toBe("allow");
       expect(Object.entries(policy.external_directory)[0]).toEqual(["*", "deny"]);
+    } finally {
+      recorder.stop();
+      await instance.dispose();
+      await removeTempDir(scratch);
+    }
+  });
+
+  it.each(["ask", "full"] as const)("keeps a turn's folder limits when OPENCODE_PERMISSION cannot be read (%s)", async (approvalMode) => {
+    const scratch = mkdtempSync(join(tmpdir(), "seira-opencode-unreadable-"));
+    const dump = join(scratch, "env.json"), cwd = join(scratch, "work");
+    mkdirSync(cwd);
+    const instance = await createOpenCodeDriver(async () => catalog("opencode/big-pickle")).create({
+      instanceId: "opencode-unreadable", displayName: "OpenCode", enabled: true, config: { cli: FAKE_CLI, fullAuto: false, workspace: scratch },
+      environment: { HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_DATA_HOME: scratch, OPENCODE_PERMISSION: "{nope", FAKE_ACP_MODELS: "opencode/big-pickle", FAKE_ACP_DUMP: dump },
+    });
+    const recorder = recordEvents(instance.adapter);
+    try {
+      await instance.adapter.sendTurn({ threadId: "t-unreadable", botId: "bot-7", text: "hi", model: "opencode/big-pickle", approvalMode, cwd, folders: { limited: true, grants: [] } });
+      expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
+      const { env: launched } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
+      expect(JSON.parse(launched.OPENCODE_CONFIG_CONTENT).permissions[0]).toEqual({ action: "external_directory", resource: "*", effect: "deny" });
     } finally {
       recorder.stop();
       await instance.dispose();
@@ -1385,7 +1414,10 @@ describe("OpenCode access to folders Seira owns", () => {
       await instance.adapter.sendTurn({ threadId: "t-folders-open", text: "hi", model: "opencode/big-pickle", approvalMode: "ask", cwd,
         folders: { limited: false, grants: [{ path: join(scratch, "rw"), write: true }] } });
       expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
-      const policy = JSON.parse((JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> }).env.OPENCODE_PERMISSION);
+      const { env: launched } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
+      const policy = JSON.parse(launched.OPENCODE_PERMISSION);
+      expect(JSON.parse(launched.OPENCODE_CONFIG_CONTENT).permissions).toContainEqual({ action: "external_directory", resource: join(scratch, "rw"), effect: "allow" });
+      expect(launched.OPENCODE_DISABLE_PROJECT_CONFIG).toBeUndefined();
       expect(policy.external_directory["*"]).toBeUndefined();
       expect(policy.external_directory[join(scratch, "rw")]).toBe("allow");
       expect(policy).not.toHaveProperty("edit");
@@ -1413,7 +1445,10 @@ describe("OpenCode access to folders Seira owns", () => {
     try {
       await instance.adapter.sendTurn({ threadId: "t-permission", botId: "bot-7", text: "read the attachment", model: "opencode/big-pickle", approvalMode });
       expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
-      const policy = JSON.parse((JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> }).env.OPENCODE_PERMISSION);
+      const { env: launched } = JSON.parse(readFileSync(dump, "utf8")) as { env: Record<string, string> };
+      const policy = JSON.parse(launched.OPENCODE_PERMISSION);
+      if (full) expect(launched.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+      else expect(JSON.parse(launched.OPENCODE_CONFIG_CONTENT).permissions[0]).toEqual({ action: "external_directory", resource: "/srv/shared/*", effect: "deny" });
       if (full) {
         expect(policy).toMatchObject({ "*": "allow", external_directory: "allow" });
         return;
