@@ -685,6 +685,7 @@ export const ROUTE_TEMPLATES: readonly string[] = `
 /api/whatsapp/numbers/:id/chats/:id/hand-to
 /api/whatsapp/numbers/:id/chats/:id/messages
 /api/whatsapp/numbers/:id/chats/:id/messages/:id/unsend
+/api/whatsapp/numbers/:id/chats/:id/older
 /api/whatsapp/numbers/:id/chats/:id/private
 /api/whatsapp/numbers/:id/chats/:id/seen
 /api/whatsapp/numbers/:id/holders
