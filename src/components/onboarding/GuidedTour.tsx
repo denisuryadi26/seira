@@ -33,7 +33,10 @@ const CHARACTER: Record<TourStep["id"], SeiraState> = {
   "tour.done": "happy",
 };
 
-const copy = (step: TourStep, key: string) => t(step.copy ?? (`onboarding.tour.${step.id.slice(5)}` as LocaleKey), { key });
+const copy = (step: TourStep, key: string) => {
+  const text = t(step.copy ?? (`onboarding.tour.${step.id.slice(5)}` as LocaleKey), { key });
+  return step.id === "tour.composer" ? `${text} ${t("onboarding.tour.reading")}` : text;
+};
 
 function visible(anchor: string): HTMLElement | null {
   const all = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${anchor}"]`));

@@ -3532,6 +3532,8 @@
   "chat.computerWaking": "Waking {name}'s cloud desktop…",
   "chat.jumpToLatest": "Jump to latest",
   "chat.jumpToLatestAria": "Jump to latest messages",
+  "chat.readingPrompt": "Go to the message this answers: {text}",
+  "onboarding.tour.reading": "While you read a long answer in a bot's chat, the message it answers stays on one line at the top. Press that line to go back to it.",
   "chat.newMessages": "New",
   "chat.newMessagesAria": "New messages",
   "chat.verify.title": "This run",
