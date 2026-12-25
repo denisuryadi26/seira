@@ -41,6 +41,10 @@ const assignment = (id: string, threadId: string): Assignment => ({
   status: "completed", outcome: "done", level: "ask", levelSource: "own", executions: 1, restarts: 0, createdAt: 1_000, lastActivityAt: 2_000, finishedAt: 2_000, result: "Built", rework: false, version: 1,
 });
 
+/** Whole copies of a file, private parts included: of a save that was cut short, and of content that could not be read. */
+const LEFTOVERS = [...["published-pages.json", "bots.json", "routines.json"].map((name) => `${name}.4242.05a7b3e0-1234-4abc-8def-0123456789ab.tmp`),
+  "bots.json.damaged-0123456789ab", "routines.json.unreadable-0123456789ab"];
+
 /** A Team Cloud's data folder: Bob's private chat with the bot, the bot's main chat, a room, and what each leaves behind. */
 function teamData(root: string): void {
   json(join(root, "thread-starters.json"), { "bob-chat": BOB, "room-thread": BOB, "outside-thread": CLOUD_OUTSIDE_KEY });
@@ -50,7 +54,14 @@ function teamData(root: string): void {
   json(join(root, "person-inbox.json"), { items: [{ text: "Bob's inbox line" }] });
   file(join(root, "workspaces", "bobs-own", "MEMORY.md"), "Bob's own bot's notes");
   json(join(root, "config.json"), { language: "en" });
+  const published = (title: string, threads: string[], more: Record<string, unknown> = {}) => ({ pageId: `page${title.replace(/\W/g, "").toLowerCase().padEnd(22, "0")}`, url: "https://x.seira.page/", title, botId: "bot",
+    source: join("task-workspaces", "bot", "main", "site"), cards: threads.map((threadId) => ({ threadId, messageId: "m" })), createdAt: 1, updatedAt: 1, ...more });
+  json(join(root, "published-pages.json"), { version: 1, pages: [
+    published("Team page", ["main"]), published("Both", ["bob-chat", "room-thread"]), published("Bob page", ["bob-chat"]), published("Bob lost upload", [], { source: join("task-workspaces", "bot", "bob-chat", "site") }),
+    published("Bob copy", [], { source: "document:doc_0123456789abcdef", copyOf: { kind: "document", id: "doc_0123456789abcdef", threadId: "bob-chat", seq: 2 } }), published("Bob own", ["bobs-own-main"], { botId: "bobs-own" }),
+  ] });
   for (const name of ["bobs.png", "both.png", "unsent.png", "avatar.png", "bobboard.png", "teamboard.png", "bobdoc.png", "bobdropped.png", "teamdoc.png"]) file(join(root, "attachments", name));
+  for (const name of LEFTOVERS) file(join(root, name), "Bob's secret chat");
   file(join(root, "people", BOB, "uploads.json"), JSON.stringify(["unsent.png", "avatar.png"]));
   file(join(root, "workspaces", "bot", "MEMORY.md"), "team notes");
   file(join(root, "workspaces", `bot--member-${BOB}`, "MEMORY.md"), "Bob's notes");
@@ -296,12 +307,16 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(existsSync(join(team.data, "documents.db-wal"))).toBe(false);
     expect(textOf(join(team.data, "documents.db")).toLowerCase()).not.toContain("secret");
     expect(textOf(join(team.data, "workflows.db")).toLowerCase()).not.toContain("secret");
+    const pagesOf = (data: string) => (JSON.parse(textOf(join(data, "published-pages.json"))) as { pages: Array<{ title: string; cards: Array<{ threadId: string }> }> }).pages;
+    expect(pagesOf(team.data).map((page) => [page.title, page.cards.map((card) => card.threadId)])).toEqual([["Team page", ["main"]], ["Both", ["room-thread"]]]);
+    expect(LEFTOVERS.filter((name) => existsSync(join(team.data, name)))).toEqual([]);
 
     process.env.SEIRA_CLOUD_ROLE = "home";
     const own = directory();
     teamData(own);
     const home = await exported(own);
     expect(home.warnings).not.toContain(TEAM_PRIVATE_NOTE);
+    expect(pagesOf(home.data)).toHaveLength(6);
     expect(existsSync(join(home.data, "workspaces", `bot--member-${BOB}`, "MEMORY.md"))).toBe(true);
     expect(table(join(home.data, "messages.db"), "SELECT thread_id AS id FROM messages").map((row) => row.id).sort()).toEqual(["bob-chat", "bobs-inbox", "main", "outside-thread", "room-thread"]);
     expect(table(join(home.data, "workflows.db"), "SELECT run_id AS id FROM workflow_runs").map((row) => row.id).sort()).toEqual(["run-bobs-own", "run-bot", "run-mixed"]);
