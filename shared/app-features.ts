@@ -925,7 +925,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "whatsapp-rules",
     name: "Who answers first on WhatsApp, and the connection",
     place: "In Advanced: Apps → All apps, the WhatsApp card, then Numbers, then a number, then the Who handles it tab (shown only while the WhatsApp preview is on)",
-    does: "Who answers first is a list of rules by chat or by a name in the message, to add, change, move or remove. The last rule also gets the rest. Connection shows Linked as, Last seen and Storage.",
+    does: "Who answers first is a list of rules by chat or by a name in the message, to add, change, move or remove. The last rule also gets the rest. Connection shows Linked as, Last seen, Storage and Downloaded files with Clear.",
   },
   {
     id: "whatsapp-keep-private",
@@ -949,7 +949,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "whatsapp-chats",
     name: "WhatsApp chats",
     place: "Apps → All apps, the WhatsApp card, then Numbers, then a number, then the Chats tab (shown only while the WhatsApp preview is on)",
-    does: "Lists the chats of one number, with the chips All, Waiting for you, Groups and Channels. A row shows who handles the chat, what is unread, and a lock when it is private. A community is one folder. New messages show by themselves.",
+    does: "Lists chats of one number, with chips All, Waiting for you, Groups and Channels. A row shows who handles it, what is unread, and a lock when private. A file opens on demand; says while downloading, if gone, or if WhatsApp is not connected.",
   },
   {
     id: "whatsapp-older-messages",
